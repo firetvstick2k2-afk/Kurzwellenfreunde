@@ -16,13 +16,16 @@ internal data class SenderScheduleEntry(
     val station: String,
     val language: String,
     val target: String,
-    val transmitter: String
+    val transmitter: String,
+    val remarks: String = "",
+    val persistence: String = ""
 )
 
 internal data class SenderSearchResult(
     val entries: List<SenderScheduleEntry>,
     val message: String,
-    val source: String
+    val source: String,
+    val totalEntries: Int = 0
 )
 
 internal object SenderScheduleRepository {
@@ -30,7 +33,7 @@ internal object SenderScheduleRepository {
     private const val CACHE_KEY = "eibi_schedule_raw_b26"
     private const val SOURCE_NAME = "EiBi"
 
-    suspend fun search(context: Context, query: String, offlineOnly: Boolean): SenderSearchResult =
+    suspend fun search(context: Context, query: String, offlineOnly: Boolean, bandMeters: String = "Alle", languageFilter: String = ""): SenderSearchResult =
         withContext(Dispatchers.IO) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             var raw = prefs.getString(CACHE_KEY, null)
@@ -63,29 +66,31 @@ internal object SenderScheduleRepository {
             }
 
             val allEntries = parse(raw)
+            if (allEntries.size < 100) {
+                return@withContext SenderSearchResult(emptyList(),
+                    "Der EiBi-Datensatz enthält zu wenige gültige Einträge (${allEntries.size}).",
+                    sourceMessage, allEntries.size)
+            }
             val normalized = query.trim().replace(',', '.')
             val numeric = normalized.toDoubleOrNull()
             val onAirNow = normalized.isBlank()
-            val matches = if (onAirNow) {
-                allEntries.filter { isCurrentlyOnAir(it) }.sortedBy { it.frequencyKHz }
-            } else if (numeric != null) {
-                allEntries.filter { kotlin.math.abs(it.frequencyKHz - numeric) <= 2.5 }
-            } else {
-                allEntries.filter {
-                    it.station.contains(normalized, ignoreCase = true) ||
-                        it.country.contains(normalized, ignoreCase = true) ||
-                        it.language.contains(normalized, ignoreCase = true) ||
-                        it.target.contains(normalized, ignoreCase = true)
+            val matches = allEntries.asSequence()
+                .filter { bandMeters == "Alle" || bandFor(it.frequencyKHz) == bandMeters }
+                .filter { languageFilter.isBlank() || it.language.equals(languageFilter, true) }
+                .filter { entry ->
+                    if (onAirNow) isCurrentlyOnAir(entry)
+                    else if (numeric != null) kotlin.math.abs(entry.frequencyKHz - numeric) <= 2.5
+                    else entry.station.contains(normalized, true) || entry.country.contains(normalized, true) ||
+                        entry.language.contains(normalized, true) || entry.target.contains(normalized, true) ||
+                        entry.transmitter.contains(normalized, true) || entry.remarks.contains(normalized, true)
                 }
-            }.take(100)
-
-            SenderSearchResult(
-                matches,
+                .sortedBy { it.frequencyKHz }.take(250).toList()
+            SenderSearchResult(matches,
                 if (matches.isEmpty()) {
-                    if (onAirNow) "Laut aktuellem EiBi-Sendeplan ist gerade keine Sendung aktiv." else "Keine passenden Sendungen gefunden."
-                } else if (onAirNow) "${matches.size} aktuell geplante Sendungen · Zeiten in UTC" else "${matches.size} Treffer · Zeiten in UTC",
-                sourceMessage
-            )
+                    if (onAirNow) "Laut EiBi-Sendeplan ist gerade keine Sendung in dieser Auswahl aktiv." else "Keine passenden Sendungen gefunden."
+                } else if (onAirNow) "${matches.size} aktuell geplante Sendungen · Zeiten in UTC"
+                else "${matches.size} Treffer · Zeiten in UTC",
+                "$sourceMessage · ${allEntries.size} Sendungen im Datensatz", allEntries.size)
         }
 
     private fun download(address: String): String? {
@@ -109,8 +114,8 @@ internal object SenderScheduleRepository {
 
     private fun parse(raw: String): List<SenderScheduleEntry> = raw.lineSequence()
         .mapNotNull { line ->
-            val fields = line.trim().split(';')
-            if (fields.size < 8) return@mapNotNull null
+            val fields = line.trim().removePrefix("\uFEFF").split(';')
+            if (fields.size < 11) return@mapNotNull null
             val frequency = fields[0].trim().toDoubleOrNull() ?: return@mapNotNull null
             if (frequency !in 100.0..30000.0) return@mapNotNull null
             SenderScheduleEntry(
@@ -121,9 +126,25 @@ internal object SenderScheduleRepository {
                 station = fields[4].trim(),
                 language = fields[5].trim(),
                 target = fields[6].trim(),
-                transmitter = fields[7].trim()
+                transmitter = fields[7].trim(),
+                persistence = fields[8].trim(),
+                remarks = listOf(fields.getOrNull(9), fields.getOrNull(10)).filterNotNull().joinToString(" ").trim()
             )
         }.toList()
+
+
+    private fun bandFor(frequencyKHz: Double): String {
+        val ranges = listOf(
+            "120m" to (2300.0..2495.0), "90m" to (3200.0..3400.0),
+            "75m" to (3900.0..4000.0), "60m" to (4700.0..5100.0),
+            "49m" to (5900.0..6200.0), "41m" to (7200.0..7600.0),
+            "31m" to (9400.0..9900.0), "25m" to (11600.0..12100.0),
+            "22m" to (13570.0..13870.0), "19m" to (15000.0..15830.0),
+            "16m" to (17480.0..17900.0), "15m" to (18900.0..19020.0),
+            "13m" to (21450.0..21850.0), "11m" to (25600.0..26100.0)
+        )
+        return ranges.firstOrNull { frequencyKHz in it.second }?.first ?: "Andere"
+    }
 
     private fun isCurrentlyOnAir(entry: SenderScheduleEntry): Boolean {
         val now = java.time.LocalTime.now(ZoneOffset.UTC)
