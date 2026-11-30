@@ -68,7 +68,8 @@ private class BandOpeningRepository(context:Context) {
                 prefs.edit().putString("snapshot",encode(result)).apply()
                 main.post{state=result}
             } catch(e:Exception) {
-                main.post{state=readCache().copy(failed=true,message="Aktualisierung fehlgeschlagen · gespeicherte Daten bleiben erhalten")}
+                val detail=e.message?.take(180) ?: e.javaClass.simpleName
+                main.post{state=readCache().copy(failed=true,message="Fehler: $detail · gespeicherte Daten bleiben erhalten")}
             }
         }
     }
