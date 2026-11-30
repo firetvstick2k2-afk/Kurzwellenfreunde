@@ -5,6 +5,10 @@ Eine deutschsprachige Android-App für Kurzwellenhörer (SWL), Amateurfunk und C
 ## Projektstatus
 Grundgerüst – Build 1. Enthalten sind die Android-App-Grundstruktur, Navigation und erste Platzhalter. Echte Senderdaten und Online-/Offline-Suche werden schrittweise angebunden.
 
+## Erste Funktion: HF Bandmonitor
+
+Der native Android-HF-Bandmonitor portiert die 29-Band-Übersicht des ATS Mini. Er zeigt Tag- und Nachtbewertungen, kennzeichnet abgeleitete SWL-/CB-/FM-Werte mit `~`, bietet 15 Seiten mit je zwei Bändern und speichert den letzten erfolgreichen Datenstand lokal für den Offline-Modus. Datenquellen: Map For HAM, SQ3SWG und WSPR. Die ursprüngliche Interpretation der Schätzwerte bleibt erhalten. Die MIT-Attribution ist in `THIRD_PARTY_NOTICES.md` dokumentiert.
+
 ## Geplante Bereiche
 - Start: Übersicht und Schnellzugriffe
 - Sender finden: Frequenzsuche, standardmäßig online; Offline-Modus per Einstellung
