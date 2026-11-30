@@ -65,8 +65,9 @@ internal object SenderScheduleRepository {
             val allEntries = parse(raw)
             val normalized = query.trim().replace(',', '.')
             val numeric = normalized.toDoubleOrNull()
-            val matches = if (normalized.isBlank()) {
-                emptyList()
+            val onAirNow = normalized.isBlank()
+            val matches = if (onAirNow) {
+                allEntries.filter { isCurrentlyOnAir(it) }.sortedBy { it.frequencyKHz }
             } else if (numeric != null) {
                 allEntries.filter { kotlin.math.abs(it.frequencyKHz - numeric) <= 2.5 }
             } else {
@@ -80,7 +81,9 @@ internal object SenderScheduleRepository {
 
             SenderSearchResult(
                 matches,
-                if (matches.isEmpty()) "Keine passenden Sendungen gefunden." else "${matches.size} Treffer · Zeiten in UTC",
+                if (matches.isEmpty()) {
+                    if (onAirNow) "Laut aktuellem EiBi-Sendeplan ist gerade keine Sendung aktiv." else "Keine passenden Sendungen gefunden."
+                } else if (onAirNow) "${matches.size} aktuell geplante Sendungen · Zeiten in UTC" else "${matches.size} Treffer · Zeiten in UTC",
                 sourceMessage
             )
         }
@@ -121,6 +124,47 @@ internal object SenderScheduleRepository {
                 transmitter = fields[7].trim()
             )
         }.toList()
+
+    private fun isCurrentlyOnAir(entry: SenderScheduleEntry): Boolean {
+        val now = java.time.LocalTime.now(ZoneOffset.UTC)
+        val range = entry.timeUtc.trim()
+        if (range.length < 9 || range[4] != '-') return false
+        val start = runCatching { java.time.LocalTime.of(range.substring(0, 2).toInt(), range.substring(2, 4).toInt()) }.getOrNull() ?: return false
+        val end = runCatching { java.time.LocalTime.of(range.substring(5, 7).toInt(), range.substring(7, 9).toInt()) }.getOrNull() ?: return false
+        val wrapsMidnight = !end.isAfter(start)
+        val timeMatches = if (wrapsMidnight) !now.isBefore(start) || now.isBefore(end) else !now.isBefore(start) && now.isBefore(end)
+        if (!timeMatches) return false
+
+        val dayText = entry.days.trim()
+        if (dayText.isBlank() || dayText == "-") return true
+        val today = java.time.LocalDate.now(ZoneOffset.UTC).dayOfWeek
+        val dayNumber = today.value.toString()
+        val dayName = when (today) {
+            java.time.DayOfWeek.MONDAY -> "Mo"
+            java.time.DayOfWeek.TUESDAY -> "Di"
+            java.time.DayOfWeek.WEDNESDAY -> "Mi"
+            java.time.DayOfWeek.THURSDAY -> "Do"
+            java.time.DayOfWeek.FRIDAY -> "Fr"
+            java.time.DayOfWeek.SATURDAY -> "Sa"
+            java.time.DayOfWeek.SUNDAY -> "So"
+        }
+        val dayMatches = dayText.contains(dayNumber) || dayText.split(',', ' ').any { it.equals(dayName, true) }
+        if (dayMatches) return true
+        if (wrapsMidnight && now.isBefore(end)) {
+            val yesterday = today.minus(1).value.toString()
+            val yesterdayName = when (today.minus(1)) {
+                java.time.DayOfWeek.MONDAY -> "Mo"
+                java.time.DayOfWeek.TUESDAY -> "Di"
+                java.time.DayOfWeek.WEDNESDAY -> "Mi"
+                java.time.DayOfWeek.THURSDAY -> "Do"
+                java.time.DayOfWeek.FRIDAY -> "Fr"
+                java.time.DayOfWeek.SATURDAY -> "Sa"
+                java.time.DayOfWeek.SUNDAY -> "So"
+            }
+            return dayText.contains(yesterday) || dayText.split(',', ' ').any { it.equals(yesterdayName, true) }
+        }
+        return false
+    }
 
     private fun currentSeasonCode(): String {
         val today = LocalDate.now(ZoneOffset.UTC)
