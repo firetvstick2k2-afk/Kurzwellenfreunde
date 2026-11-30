@@ -35,6 +35,52 @@ internal object SenderScheduleRepository {
 
     private fun cacheKey(season: String) = "schedule_eibi_$season"
 
+    internal data class DownloadReport(
+        val success: Boolean,
+        val message: String,
+        val entries: Int = 0
+    )
+
+    suspend fun downloadEiBi(context: Context): DownloadReport = withContext(Dispatchers.IO) {
+        val season = currentSeasonCode()
+        val urls = listOf(
+            "https://www.eibispace.de/dx/sked-$season.csv",
+            "https://eibispace.de/dx/sked-$season.csv"
+        )
+        var lastError = "Keine Verbindung zum EiBi-Server."
+        for (address in urls) {
+            val attempt = downloadDetailed(address)
+            val body = attempt.first
+            if (body == null) {
+                lastError = "$address: ${attempt.second}"
+                continue
+            }
+            val parsed = parse(body)
+            if (parsed.size < 100) {
+                lastError = "$address: Datei geladen, aber nur ${parsed.size} gültige Datensätze erkannt."
+                continue
+            }
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString(cacheKey(season), body)
+                .putString("eibi_last_success", java.time.Instant.now().toString())
+                .putInt("eibi_last_count", parsed.size)
+                .putString("eibi_last_season", season)
+                .apply()
+            return@withContext DownloadReport(true, "EiBi $season erfolgreich gespeichert.", parsed.size)
+        }
+        DownloadReport(false, "EiBi-Download fehlgeschlagen: $lastError")
+    }
+
+    internal fun eiBiDownloadStatus(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val timestamp = prefs.getString("eibi_last_success", null)
+        val count = prefs.getInt("eibi_last_count", 0)
+        val season = prefs.getString("eibi_last_season", null)
+        return if (timestamp == null) "Noch kein erfolgreicher EiBi-Download gespeichert."
+        else "Letzter Download: $timestamp · Saison $season · $count Einträge"
+    }
+
     suspend fun search(context: Context, query: String, offlineOnly: Boolean, bandMeters: String = "Alle", languageFilter: String = ""): SenderSearchResult =
         withContext(Dispatchers.IO) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -44,17 +90,24 @@ internal object SenderScheduleRepository {
             var sourceMessage = "Lokaler EiBi-Datenbestand ($season)"
 
             if (!offlineOnly) {
-                val downloaded = download("https://www.eibispace.de/dx/sked-$season.csv")
-                if (downloaded != null && downloaded.lineSequence().count() > 100) {
+                val attempt = downloadDetailed("https://www.eibispace.de/dx/sked-$season.csv")
+                val downloaded = attempt.first
+                if (downloaded != null && parse(downloaded).size >= 100) {
                     raw = downloaded
-                    prefs.edit().putString(cacheKey, downloaded).apply()
+                    val count = parse(downloaded).size
+                    prefs.edit()
+                        .putString(cacheKey, downloaded)
+                        .putString("eibi_last_success", java.time.Instant.now().toString())
+                        .putInt("eibi_last_count", count)
+                        .putString("eibi_last_season", season)
+                        .apply()
                     sourceMessage = "EiBi $season · online aktualisiert"
                 } else if (raw != null) {
-                    sourceMessage = "EiBi · Online-Abruf nicht möglich, lokaler Datenstand"
+                    sourceMessage = "EiBi · Online-Abruf fehlgeschlagen (${attempt.second}), lokaler Datenstand"
                 } else {
                     return@withContext SenderSearchResult(
                         emptyList(),
-                        "EiBi-Sendeplan konnte nicht geladen werden. Bitte später erneut versuchen.",
+                        "EiBi-Sendeplan konnte nicht geladen werden: ${attempt.second}",
                         SOURCE_NAME
                     )
                 }
@@ -96,20 +149,27 @@ internal object SenderScheduleRepository {
                 "$sourceMessage · ${allEntries.size} Sendungen im Datensatz", allEntries.size)
         }
 
-    private fun download(address: String): String? {
+    private fun downloadDetailed(address: String): Pair<String?, String> {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(address).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 20000
+                connectTimeout = 15000
+                readTimeout = 30000
+                instanceFollowRedirects = true
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "Kurzwellenfreunde-Android/0.1")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Kurzwellenfreunde/0.1")
                 setRequestProperty("Accept", "text/csv,text/plain,*/*")
             }
-            if (connection.responseCode !in 200..299) return null
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (_: Exception) {
-            null
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val detail = runCatching { connection.errorStream?.bufferedReader()?.use { it.readText().take(240) } }.getOrNull()
+                null to "HTTP $status${if (detail.isNullOrBlank()) "" else " · $detail"}"
+            } else {
+                val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                body to "HTTP $status"
+            }
+        } catch (error: Exception) {
+            null to "${error.javaClass.simpleName}: ${error.message ?: "keine Details"}"
         } finally {
             connection?.disconnect()
         }
