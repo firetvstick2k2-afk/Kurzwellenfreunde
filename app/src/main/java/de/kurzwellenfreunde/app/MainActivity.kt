@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -202,41 +203,75 @@ private fun InfoTile(title: String, subtitle: String, modifier: Modifier = Modif
 
 @Composable
 private fun SenderSearchScreen(offlineMode: Boolean) {
-    var frequency by rememberSaveable { mutableStateOf("") }
-    var message by rememberSaveable { mutableStateOf("Frequenz in kHz eingeben, zum Beispiel 6070.") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<SenderScheduleEntry>>(emptyList()) }
+    var message by rememberSaveable { mutableStateOf("Frequenz in kHz oder Sendername eingeben.") }
+    var source by rememberSaveable { mutableStateOf("EiBi · noch nicht geladen") }
+    var loading by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Sender finden", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Frequenz eingeben und passende Sendereinträge suchen.")
+        Text("Suche nach Frequenz, Sender, Land, Sprache oder Zielgebiet.")
         OutlinedTextField(
-            value = frequency,
-            onValueChange = { value -> frequency = value.filter { it.isDigit() || it == '.' || it == ',' } },
+            value = query,
+            onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Frequenz in kHz") },
-            placeholder = { Text("z. B. 6070") },
+            label = { Text("Frequenz (kHz) oder Suchbegriff") },
+            placeholder = { Text("z. B. 6070 oder BBC") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
         )
-        Button(onClick = {
-            message = when {
-                frequency.isBlank() -> "Bitte zuerst eine Frequenz eingeben."
-                else -> "Die " + (if (offlineMode) "lokale" else "Live-") +
-                    "Sendersuche wird im nächsten Entwicklungsschritt angebunden."
-            }
-        }, modifier = Modifier.fillMaxWidth()) {
+        Button(
+            enabled = !loading,
+            onClick = {
+                loading = true
+                scope.launch {
+                    val result = SenderScheduleRepository.search(context, query, offlineMode)
+                    results = result.entries
+                    message = result.message
+                    source = result.source
+                    loading = false
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Icon(Icons.Filled.Search, contentDescription = null)
             Spacer(Modifier.size(8.dp))
-            Text("Sender suchen")
+            Text(if (loading) "Suche läuft …" else "Sender suchen")
         }
+        Text(source, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Text(message, modifier = Modifier.padding(16.dp))
         }
+        results.forEach { entry ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(entry.station, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("${entry.frequencyKHz} kHz · ${entry.timeUtc} UTC · ${entry.days.ifBlank { "täglich/ohne Angabe" }}")
+                    Text("Herkunft: ${entry.country} · Sprache: ${entry.language}")
+                    Text("Zielgebiet: ${entry.target} · Senderstandort: ${entry.transmitter}")
+                }
+            }
+        }
         Text(
-            if (offlineMode) "Offline: keine Internetabfrage."
-            else "Online: Live-Abfrage ist als Standard vorgesehen.",
+            if (offlineMode) "Offline: Es werden ausschließlich zuvor gespeicherte EiBi-Daten verwendet."
+            else "Online: Der aktuelle EiBi-Sendeplan wird bei der Suche geladen und lokal gespeichert.",
             color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            "Entfernungsangaben ergänzen wir, sobald ein Empfangsstandort in den Einstellungen hinterlegt ist.",
             style = MaterialTheme.typography.bodySmall
         )
     }
