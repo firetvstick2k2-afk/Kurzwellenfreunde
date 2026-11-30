@@ -18,7 +18,8 @@ internal data class SenderScheduleEntry(
     val target: String,
     val transmitter: String,
     val remarks: String = "",
-    val persistence: String = ""
+    val persistence: String = "",
+    val source: String = "EiBi"
 )
 
 internal data class SenderSearchResult(
@@ -30,21 +31,23 @@ internal data class SenderSearchResult(
 
 internal object SenderScheduleRepository {
     private const val PREFS = "kurzwellenfreunde_settings"
-    private const val CACHE_KEY = "eibi_schedule_raw_b26"
     private const val SOURCE_NAME = "EiBi"
+
+    private fun cacheKey(season: String) = "schedule_eibi_$season"
 
     suspend fun search(context: Context, query: String, offlineOnly: Boolean, bandMeters: String = "Alle", languageFilter: String = ""): SenderSearchResult =
         withContext(Dispatchers.IO) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            var raw = prefs.getString(CACHE_KEY, null)
-            var sourceMessage = "Lokaler EiBi-Datenbestand"
+            val season = currentSeasonCode()
+            val cacheKey = cacheKey(season)
+            var raw = prefs.getString(cacheKey, null)
+            var sourceMessage = "Lokaler EiBi-Datenbestand ($season)"
 
             if (!offlineOnly) {
-                val season = currentSeasonCode()
                 val downloaded = download("https://www.eibispace.de/dx/sked-$season.csv")
                 if (downloaded != null && downloaded.lineSequence().count() > 100) {
                     raw = downloaded
-                    prefs.edit().putString(CACHE_KEY, downloaded).apply()
+                    prefs.edit().putString(cacheKey, downloaded).apply()
                     sourceMessage = "EiBi $season · online aktualisiert"
                 } else if (raw != null) {
                     sourceMessage = "EiBi · Online-Abruf nicht möglich, lokaler Datenstand"
@@ -128,7 +131,8 @@ internal object SenderScheduleRepository {
                 target = fields[6].trim(),
                 transmitter = fields[7].trim(),
                 persistence = fields[8].trim(),
-                remarks = listOf(fields.getOrNull(9), fields.getOrNull(10)).filterNotNull().joinToString(" ").trim()
+                remarks = listOf(fields.getOrNull(9), fields.getOrNull(10)).filterNotNull().joinToString(" ").trim(),
+                source = "EiBi"
             )
         }.toList()
 
