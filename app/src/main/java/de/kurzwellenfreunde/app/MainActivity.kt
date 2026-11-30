@@ -471,6 +471,7 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                 Switch(checked = offlineMode, onCheckedChange = onOfflineModeChanged)
             }
         }
+        LocationSettingsScreen()
         listOf(
             "Bandplan" to "Frequenzbereiche und Funkdienste",
             "Kontakte" to "CB- und Amateurfunk-Kontakte verwalten",
