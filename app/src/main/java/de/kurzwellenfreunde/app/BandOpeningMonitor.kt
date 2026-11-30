@@ -168,7 +168,7 @@ private class BandOpeningRepository(context:Context) {
         val c=URL(address).openConnection() as HttpURLConnection
         c.connectTimeout=8000;c.readTimeout=10000;c.setRequestProperty("Accept","application/json")
         try{
-            require(c.responseCode==200){"HTTP \${c.responseCode}"}
+            require(c.responseCode==200){"HTTP ${c.responseCode}"}
             val bytes=c.inputStream.use{it.readBytes()}
             require(bytes.size<=max){"Response too large"}
             return bytes.toString(Charsets.UTF_8)
@@ -208,8 +208,8 @@ fun BandOpeningMonitorScreen(offlineMode:Boolean){
                         Canvas(Modifier.size(22.dp)){drawCircle(tint)}
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
                             Text(b.name,fontWeight=FontWeight.Bold,fontSize=17.sp)
-                            Text(if(b.min>=1000)"%.3f – %.3f MHz".format(b.min/1000.0,b.max/1000.0) else "\${b.min} – \${b.max} kHz",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
-                            Text("Tag: \${label(r.day)}   Nacht: \${label(r.night)}",style=MaterialTheme.typography.labelSmall)
+                            Text(if(b.min>=1000)"%.3f – %.3f MHz".format(b.min/1000.0,b.max/1000.0) else "${b.min} – ${b.max} kHz",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
+                            Text("Tag: ${label(r.day)}   Nacht: ${label(r.night)}",style=MaterialTheme.typography.labelSmall)
                         }
                         Text(b.type,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
                     }
@@ -218,10 +218,10 @@ fun BandOpeningMonitorScreen(offlineMode:Boolean){
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
             OutlinedButton(onClick={page=(page-1+15)%15}){Text("Zurück")}
-            Text("\${page+1} / 15",fontWeight=FontWeight.Bold)
+            Text("${page+1} / 15",fontWeight=FontWeight.Bold)
             Button(onClick={page=(page+1)%15}){Text("Weiter")}
         }
-        Text(if(offlineMode)"Offline · gespeicherter Stand" else if(s.stale)"Daten möglicherweise veraltet" else "Quelle aktualisiert: \${s.updated}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
+        Text(if(offlineMode)"Offline · gespeicherter Stand" else if(s.stale)"Daten möglicherweise veraltet" else "Quelle aktualisiert: ${s.updated}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
         Text("~ kennzeichnet abgeleitete Bandwerte, keine direkte Messung.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
     }
 }
