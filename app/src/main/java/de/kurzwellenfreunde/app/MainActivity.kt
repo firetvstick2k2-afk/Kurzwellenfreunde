@@ -75,7 +75,7 @@ private fun KurzwellenfreundeTheme(content: @Composable () -> Unit) {
 }
 
 private enum class AppTab(val label: String) {
-    HOME("Start"), SEARCH("Sender"), PROPAGATION("Ausbreitung"),
+    HOME("Start"), BAND_MONITOR("HF"), SEARCH("Sender"),
     LOGBOOK("Logbuch"), MORE("Mehr")
 }
 
@@ -110,7 +110,7 @@ private fun KurzwellenfreundeApp() {
                     val icon = when (tab) {
                         AppTab.HOME -> Icons.Filled.Home
                         AppTab.SEARCH -> Icons.Filled.Search
-                        AppTab.PROPAGATION -> Icons.Filled.Public
+                        AppTab.BAND_MONITOR -> Icons.Filled.Public
                         AppTab.LOGBOOK -> Icons.Filled.MenuBook
                         AppTab.MORE -> Icons.Filled.Settings
                     }
@@ -135,7 +135,7 @@ private fun KurzwellenfreundeApp() {
                     onOpenLogbook = { selectedTab = AppTab.LOGBOOK }
                 )
                 AppTab.SEARCH -> SenderSearchScreen(offlineMode)
-                AppTab.PROPAGATION -> PropagationScreen()
+                AppTab.BAND_MONITOR -> BandOpeningMonitorScreen(offlineMode)
                 AppTab.LOGBOOK -> LogbookScreen()
                 AppTab.MORE -> MoreScreen(offlineMode) {
                     offlineMode = it
