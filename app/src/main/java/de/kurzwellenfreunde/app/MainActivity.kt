@@ -476,6 +476,12 @@ private fun LogbookScreen() {
 
 @Composable
 private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> Unit) {
+    var downloadStatus by rememberSaveable { mutableStateOf("") }
+    var isDownloading by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val savedStatus = remember { SenderScheduleRepository.eiBiDownloadStatus(context) }
+
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -500,11 +506,51 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
             }
         }
         LocationSettingsScreen()
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Sendeplandaten", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                Text("EiBi-Sendeplan für die aktuelle Saison herunterladen und dauerhaft lokal speichern.")
+                Text(
+                    if (downloadStatus.isNotBlank()) downloadStatus else savedStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Button(
+                    enabled = !isDownloading,
+                    onClick = {
+                        isDownloading = true
+                        downloadStatus = "EiBi-Sendeplan wird heruntergeladen und geprüft …"
+                        scope.launch {
+                            try {
+                                val report = SenderScheduleRepository.downloadEiBi(context)
+                                downloadStatus = report.message +
+                                    if (report.success) " ${report.entries} Einträge gespeichert." else ""
+                            } catch (error: Exception) {
+                                downloadStatus = "Download fehlgeschlagen: ${error.message ?: "unbekannter Fehler"}"
+                            } finally {
+                                isDownloading = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text(if (isDownloading) "Download läuft …" else "EiBi-Sendeplan herunterladen")
+                }
+                Text(
+                    "Der gespeicherte Datenbestand bleibt für die Suche im Offline-Modus verfügbar.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
         listOf(
             "Bandplan" to "Frequenzbereiche und Funkdienste",
             "Kontakte" to "CB- und Amateurfunk-Kontakte verwalten",
-            "QSL-Karten" to "Digitale Empfangs- und Funkbestätigungskarten",
-            "Daten verwalten" to "Sendepläne manuell herunterladen und aktualisieren"
+            "QSL-Karten" to "Digitale Empfangs- und Funkbestätigungskarten"
         ).forEach { item ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
