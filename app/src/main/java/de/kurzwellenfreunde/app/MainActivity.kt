@@ -401,6 +401,7 @@ private fun SenderSearchScreen(offlineMode: Boolean) {
                     Text("%.1f kHz · %s UTC · %s".format(entry.frequencyKHz, entry.timeUtc, entry.days.ifBlank { "täglich/ohne Angabe" }))
                     Text("Land: ${entry.country} · Sprache: ${entry.language} · Ziel: ${entry.target}")
                     Text("Senderstandort: ${entry.transmitter}", style = MaterialTheme.typography.bodySmall)
+                    Text("Datenquelle: ${entry.source}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     if (entry.remarks.isNotBlank()) Text("Hinweis: ${entry.remarks}", style = MaterialTheme.typography.bodySmall)
                     Text(if (entry.timeUtc.isNotBlank()) "Laut Sendeplan aktiv/geplant – tatsächlicher Empfang nicht garantiert." else "Sendeplan-Eintrag", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
@@ -408,7 +409,7 @@ private fun SenderSearchScreen(offlineMode: Boolean) {
         }
         Text(
             if (offlineMode) "Offline-Modus: Es werden gespeicherte EiBi-Daten verwendet."
-            else "Online-Modus: Beim Suchen wird der aktuelle saisonale EiBi-Sendeplan abgerufen und lokal gespeichert.",
+            else "Online-Modus: Der aktuell integrierte EiBi-Datenbestand wird abgerufen und lokal gespeichert. Weitere Quellen folgen nach geprüfter Integration.",
             color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.bodySmall
         )
