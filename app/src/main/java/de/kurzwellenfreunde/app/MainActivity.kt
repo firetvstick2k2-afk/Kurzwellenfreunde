@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -299,62 +300,89 @@ private fun InfoTile(title: String, subtitle: String, modifier: Modifier = Modif
 @Composable
 private fun SenderSearchScreen(offlineMode: Boolean) {
     var query by rememberSaveable { mutableStateOf("") }
+    var selectedBand by rememberSaveable { mutableStateOf("Alle") }
+    var languageFilter by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SenderScheduleEntry>>(emptyList()) }
-    var message by rememberSaveable { mutableStateOf("Frequenz in kHz oder Sendername eingeben.") }
+    var message by rememberSaveable { mutableStateOf("Sendeplan wird beim Öffnen geladen. Suche nach Frequenz, Sender, Land, Sprache oder Zielgebiet.") }
     var source by rememberSaveable { mutableStateOf("EiBi · noch nicht geladen") }
     var loading by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val bands = listOf("Alle", "120m", "90m", "75m", "60m", "49m", "41m", "31m", "25m", "22m", "19m", "16m", "15m", "13m", "11m")
+
+    fun runSearch(searchText: String) {
+        if (loading) return
+        loading = true
+        scope.launch {
+            try {
+                val result = SenderScheduleRepository.search(context, searchText, offlineMode, selectedBand, languageFilter.trim())
+                results = result.entries
+                message = result.message
+                source = result.source
+            } catch (error: Exception) {
+                message = "Suche fehlgeschlagen: ${error.message ?: "unbekannter Fehler"}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(offlineMode) {
+        runSearch("")
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Sender finden", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Suche nach Frequenz, Sender, Land, Sprache oder Zielgebiet.")
+        Text("Kurzwellen-Suche", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Weltweiter Sendeplan mit Live-Aktualisierung und Offline-Datenbestand.")
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Frequenz (kHz) oder Suchbegriff") },
-            placeholder = { Text("z. B. 6070 oder BBC") },
+            label = { Text("Frequenz (kHz) oder Sender") },
+            placeholder = { Text("z. B. 6070 · BBC · Deutschland") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
         )
+        OutlinedTextField(
+            value = languageFilter,
+            onValueChange = { languageFilter = it.take(3).uppercase() },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Sprachcode (optional, z. B. D oder E)") },
+            singleLine = true
+        )
+        Text("Kurzwellenband", style = MaterialTheme.typography.titleSmall)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            bands.forEach { band ->
+                FilterChip(
+                    selected = selectedBand == band,
+                    onClick = { selectedBand = band },
+                    label = { Text(band) }
+                )
+            }
+        }
         Button(
             enabled = !loading,
-            onClick = {
-                loading = true
-                scope.launch {
-                    val result = SenderScheduleRepository.search(context, query, offlineMode)
-                    results = result.entries
-                    message = result.message
-                    source = result.source
-                    loading = false
-                }
-            },
+            onClick = { runSearch(query) },
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Filled.Search, contentDescription = null)
             Spacer(Modifier.size(8.dp))
-            Text(if (loading) "Suche läuft …" else "Sender suchen")
+            Text(if (loading) "Sendeplan wird geladen …" else "Suchen")
         }
-        Button(
+        OutlinedButton(
             enabled = !loading,
-            onClick = {
-                query = ""
-                loading = true
-                scope.launch {
-                    val result = SenderScheduleRepository.search(context, "", offlineMode)
-                    results = result.entries
-                    message = result.message
-                    source = result.source
-                    loading = false
-                }
-            },
+            onClick = { query = ""; runSearch("") },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Jetzt auf Sendung")
+            Icon(Icons.Filled.Refresh, contentDescription = null)
+            Spacer(Modifier.size(8.dp))
+            Text(if (offlineMode) "Jetzt auf Sendung (Offline-Daten)" else "Live aktualisieren · Jetzt auf Sendung")
         }
         Text(source, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -365,27 +393,23 @@ private fun SenderSearchScreen(offlineMode: Boolean) {
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Column(
-                    Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(entry.station, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("${entry.frequencyKHz} kHz · ${entry.timeUtc} UTC · ${entry.days.ifBlank { "täglich/ohne Angabe" }}")
-                    Text("Herkunft: ${entry.country} · Sprache: ${entry.language}")
-                    Text("Zielgebiet: ${entry.target} · Senderstandort: ${entry.transmitter}")
+                    Text("%.1f kHz · %s UTC · %s".format(entry.frequencyKHz, entry.timeUtc, entry.days.ifBlank { "täglich/ohne Angabe" }))
+                    Text("Land: ${entry.country} · Sprache: ${entry.language} · Ziel: ${entry.target}")
+                    Text("Senderstandort: ${entry.transmitter}", style = MaterialTheme.typography.bodySmall)
+                    if (entry.remarks.isNotBlank()) Text("Hinweis: ${entry.remarks}", style = MaterialTheme.typography.bodySmall)
+                    Text(if (entry.timeUtc.isNotBlank()) "Laut Sendeplan aktiv/geplant – tatsächlicher Empfang nicht garantiert." else "Sendeplan-Eintrag", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
         Text(
-            if (offlineMode) "Offline: Es werden ausschließlich zuvor gespeicherte EiBi-Daten verwendet."
-            else "Online: Der aktuelle EiBi-Sendeplan wird bei der Suche geladen und lokal gespeichert.",
+            if (offlineMode) "Offline-Modus: Es werden gespeicherte EiBi-Daten verwendet."
+            else "Online-Modus: Beim Suchen wird der aktuelle saisonale EiBi-Sendeplan abgerufen und lokal gespeichert.",
             color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.bodySmall
         )
-        Text(
-            "Entfernungsangaben ergänzen wir, sobald ein Empfangsstandort in den Einstellungen hinterlegt ist.",
-            style = MaterialTheme.typography.bodySmall
-        )
+        Text("Die Live-Anzeige basiert auf veröffentlichten Sendezeiten (UTC), nicht auf einer Messung des tatsächlichen Funksignals.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
