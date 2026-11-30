@@ -1,0 +1,344 @@
+package de.kurzwellenfreunde.app
+
+import android.os.Bundle
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { KurzwellenfreundeTheme { KurzwellenfreundeApp() } }
+    }
+}
+
+private val RadioColors = darkColorScheme(
+    primary = Color(0xFF80CBC4),
+    secondary = Color(0xFFFFC078),
+    background = Color(0xFF0B1216),
+    surface = Color(0xFF152229),
+    onPrimary = Color(0xFF06201E),
+    onBackground = Color(0xFFE7F0F2),
+    onSurface = Color(0xFFE7F0F2)
+)
+
+@Composable
+private fun KurzwellenfreundeTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = RadioColors, content = content)
+}
+
+private enum class AppTab(val label: String) {
+    HOME("Start"), SEARCH("Sender"), PROPAGATION("Ausbreitung"),
+    LOGBOOK("Logbuch"), MORE("Mehr")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KurzwellenfreundeApp() {
+    var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+    val context = LocalContext.current
+    val preferences = remember {
+        context.getSharedPreferences("kurzwellenfreunde_settings", Context.MODE_PRIVATE)
+    }
+    var offlineMode by remember {
+        mutableStateOf(preferences.getBoolean("offline_mode", false))
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(title = {
+                Column {
+                    Text("Kurzwellenfreunde", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (offlineMode) "Offline-Datenmodus" else "Online-Live-Suche",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            })
+        },
+        bottomBar = {
+            NavigationBar {
+                AppTab.entries.forEach { tab ->
+                    val icon = when (tab) {
+                        AppTab.HOME -> Icons.Filled.Home
+                        AppTab.SEARCH -> Icons.Filled.Search
+                        AppTab.PROPAGATION -> Icons.Filled.Public
+                        AppTab.LOGBOOK -> Icons.Filled.MenuBook
+                        AppTab.MORE -> Icons.Filled.Settings
+                    }
+                    NavigationBarItem(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        icon = { Icon(icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) }
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Surface(
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            when (selectedTab) {
+                AppTab.HOME -> HomeScreen(
+                    offlineMode,
+                    onOpenSearch = { selectedTab = AppTab.SEARCH },
+                    onOpenLogbook = { selectedTab = AppTab.LOGBOOK }
+                )
+                AppTab.SEARCH -> SenderSearchScreen(offlineMode)
+                AppTab.PROPAGATION -> PropagationScreen()
+                AppTab.LOGBOOK -> LogbookScreen()
+                AppTab.MORE -> MoreScreen(offlineMode) {
+                    offlineMode = it
+                    preferences.edit().putBoolean("offline_mode", it).apply()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    offlineMode: Boolean,
+    onOpenSearch: () -> Unit,
+    onOpenLogbook: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Guten Empfang!", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("Dein Begleiter für Kurzwelle, SWL, Amateurfunk und CB-Funk.")
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Wer sendet gerade?", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                Text(if (offlineMode) "Lokale Datenbank ausgewählt." else "Online-Live-Suche ist aktiviert.")
+                Button(onClick = onOpenSearch, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Search, contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text("Frequenz suchen")
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            InfoTile("Ausbreitung", "Bandbedingungen", Modifier.weight(1f))
+            InfoTile("Logbuch", "Empfang & QSOs", Modifier.weight(1f))
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Dein Funk-Tagebuch", fontWeight = FontWeight.Bold)
+                Text("Halte gehörte Sender und Gespräche im CB- oder Amateurfunk fest.")
+                Button(onClick = onOpenLogbook) { Text("Zum Logbuch") }
+            }
+        }
+        Text("Weitere Funktionen kommen Schritt für Schritt dazu.", color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun InfoTile(title: String, subtitle: String, modifier: Modifier = Modifier) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun SenderSearchScreen(offlineMode: Boolean) {
+    var frequency by rememberSaveable { mutableStateOf("") }
+    var message by rememberSaveable { mutableStateOf("Frequenz in kHz eingeben, zum Beispiel 6070.") }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Sender finden", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Frequenz eingeben und passende Sendereinträge suchen.")
+        OutlinedTextField(
+            value = frequency,
+            onValueChange = { value -> frequency = value.filter { it.isDigit() || it == '.' || it == ',' } },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Frequenz in kHz") },
+            placeholder = { Text("z. B. 6070") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+        )
+        Button(onClick = {
+            message = when {
+                frequency.isBlank() -> "Bitte zuerst eine Frequenz eingeben."
+                else -> "Die " + (if (offlineMode) "lokale" else "Live-") +
+                    "Sendersuche wird im nächsten Entwicklungsschritt angebunden."
+            }
+        }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Search, contentDescription = null)
+            Spacer(Modifier.size(8.dp))
+            Text("Sender suchen")
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Text(message, modifier = Modifier.padding(16.dp))
+        }
+        Text(
+            if (offlineMode) "Offline: keine Internetabfrage."
+            else "Online: Live-Abfrage ist als Standard vorgesehen.",
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
+private fun PropagationScreen() {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Ausbreitung", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Die wichtigsten HF-Informationen an einem Ort.")
+        listOf(
+            "Sonnenaktivität" to "SFI, Sonnenflecken und solare Daten",
+            "Geomagnetik" to "Kp- und A-Index",
+            "Ausbreitung" to "MUF, FOT und Bandbedingungen",
+            "Bandübersicht" to "160 m bis 10 m"
+        ).forEach { item ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(item.first, fontWeight = FontWeight.Bold)
+                    Text(item.second)
+                    Text("Datenquelle wird noch angebunden", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LogbookScreen() {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Logbuch", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Zwei Arten von Einträgen – ein gemeinsames Funk-Tagebuch.")
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("A · Nur gehört (SWL)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text("Sender, Frequenz, Datum/UTC, Sprache, Betriebsart, SINPO und Empfangsnotizen.")
+                Text("Auch ohne eigenes Rufzeichen nutzbar.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("B · Funkkontakt (QSO)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text("Gegenstation, Rufzeichen, Name, QTH, Datum/UTC, Frequenz, Betriebsart, Rapport und Gesprächsnotizen.")
+                Text("Für Amateurfunk und CB-Funk.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Digitale QSL-Karten", fontWeight = FontWeight.Bold)
+                Text("Eigene Karten gestalten, versenden und empfangene Karten Kontakten zuordnen.")
+                Text("Geplant", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Mehr", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Einstellungen und weitere Funkwerkzeuge.")
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Offline-Modus", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (offlineMode) "Nur heruntergeladene lokale Daten verwenden."
+                        else "Online-Live-Suche verwenden (Standard).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(checked = offlineMode, onCheckedChange = onOfflineModeChanged)
+            }
+        }
+        listOf(
+            "Bandplan" to "Frequenzbereiche und Funkdienste",
+            "Kontakte" to "CB- und Amateurfunk-Kontakte verwalten",
+            "QSL-Karten" to "Digitale Empfangs- und Funkbestätigungskarten",
+            "Daten verwalten" to "Sendepläne manuell herunterladen und aktualisieren"
+        ).forEach { item ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(item.first, fontWeight = FontWeight.Bold)
+                    Text(item.second)
+                    Text("Geplant", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("Kurzwellenfreunde · Build 1 · Android", style = MaterialTheme.typography.labelSmall)
+    }
+}
