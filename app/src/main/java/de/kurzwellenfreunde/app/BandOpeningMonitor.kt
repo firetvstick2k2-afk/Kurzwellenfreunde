@@ -167,7 +167,7 @@ private class BandOpeningRepository(context:Context) {
 
     private fun get(address:String,max:Int):String{
         val c=URL(address).openConnection() as HttpURLConnection
-        c.connectTimeout=8000;c.readTimeout=10000;c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","Kurzwellenfreunde-Android/1.0");c.setRequestProperty("Referer","https://www.mapforham.com/hf-propagation/")
+        c.connectTimeout=8000;c.readTimeout=10000;c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","ATS-Mini-OS/1.0 (+https://github.com/firetvstick2k2-afk/Mini_OS)");c.setRequestProperty("Connection","close")
         try{
             require(c.responseCode==200){"HTTP ${c.responseCode}"}
             val bytes=c.inputStream.use{it.readBytes()}
