@@ -8,11 +8,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build and publish direct APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -34,9 +34,14 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Build named debug APK
         run: gradle --no-daemon packageNamedDebugApk
-      - name: Upload APK only
-        uses: actions/upload-artifact@v4
+      - name: Publish APK as direct release download
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
         with:
-          name: Kurzwellenfreunde-apk
-          path: app/build/outputs/named-apk/Kurzwellenfreunde.apk
-          if-no-files-found: error
+          tag_name: build-${{ github.run_number }}
+          name: Kurzwellenfreunde Build #${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: app/build/outputs/named-apk/Kurzwellenfreunde.apk
+          draft: false
+          prerelease: true
+          make_latest: false
