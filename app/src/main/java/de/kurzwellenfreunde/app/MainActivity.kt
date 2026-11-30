@@ -339,6 +339,23 @@ private fun SenderSearchScreen(offlineMode: Boolean) {
             Spacer(Modifier.size(8.dp))
             Text(if (loading) "Suche läuft …" else "Sender suchen")
         }
+        Button(
+            enabled = !loading,
+            onClick = {
+                query = ""
+                loading = true
+                scope.launch {
+                    val result = SenderScheduleRepository.search(context, "", offlineMode)
+                    results = result.entries
+                    message = result.message
+                    source = result.source
+                    loading = false
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Jetzt auf Sendung")
+        }
         Text(source, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Text(message, modifier = Modifier.padding(16.dp))
@@ -469,6 +486,28 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text("Kurzwellenfreunde · Build 1 · Android", style = MaterialTheme.typography.labelSmall)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_launcher),
+                    contentDescription = "Parabolspiegel-Logo",
+                    modifier = Modifier.size(76.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Über Kurzwellenfreunde", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Die App für Kurzwelle, Amateurfunk und CB-Funk.")
+                    Text("Version 0.1.0 · Android", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        Text("Kurzwellenfreunde · Android", style = MaterialTheme.typography.labelSmall)
     }
 }
