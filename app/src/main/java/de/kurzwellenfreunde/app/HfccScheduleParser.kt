@@ -1,17 +1,11 @@
 package de.kurzwellenfreunde.app
 
 /**
- * Parser for the HFCC / ITU fixed-width operational schedule format.
+ * Parser for the HFCC / ITU Article 12 fixed-width requirement format.
  *
- * Column positions follow the ITU "File format for submission of HFBC
- * requirements" specification (1-based, inclusive):
- * frequency 1-5, start 7-10, stop 12-15, target 17-46, site 48-50,
- * power 52-55, azimuth 57-63, days 73-79, dates 81-86 / 88-93,
- * modulation 95, language 103-112, administration 114-116,
- * broadcaster 118-120, FMO 122-124.
- *
- * This parser deliberately does not resolve site/broadcaster reference tables.
- * That enrichment is a separate step, so unknown codes are never guessed.
+ * Positions are 1-based and inclusive, as defined by the ITU file-format
+ * specification. This parser reads only the operational requirement line;
+ * reference codes are retained as codes and are never guessed into names.
  */
 internal object HfccScheduleParser {
     internal data class ParseReport(
@@ -38,9 +32,8 @@ internal object HfccScheduleParser {
             }
 
             val frequencyOrBand = field(line, 1, 5).toIntOrNull()
-            // The public operational schedules normally carry kHz frequencies.
-            // Values that encode an HF band in MHz are intentionally excluded
-            // until the relevant ITU frequency-range reference table is loaded.
+            // The ITU field may contain a frequency in kHz or a band number
+            // in MHz. Band-only rows are skipped until rngfreq.txt is loaded.
             if (frequencyOrBand == null || frequencyOrBand !in 2000..30000) {
                 ignored++
                 return@forEach
@@ -48,21 +41,22 @@ internal object HfccScheduleParser {
 
             val start = field(line, 7, 10)
             val stop = field(line, 12, 15)
-            if (!isTime(start, allow2400 = false) || !isTime(stop, allow2400 = true)) {
+            if (!isStartTime(start) || !isStopTime(stop)) {
                 ignored++
                 return@forEach
             }
 
-            val site = field(line, 48, 50)
+            val siteCode = field(line, 48, 50)
             val target = field(line, 17, 46)
-            val days = field(line, 73, 79)
+            val days = normalizeHfccDays(field(line, 73, 79))
             val powerKw = field(line, 52, 55).toIntOrNull()
             val azimuth = field(line, 57, 63).trim()
             val modulation = field(line, 95, 95)
+            val designFrequency = field(line, 97, 101).toIntOrNull()
             val language = field(line, 103, 112)
             val administration = field(line, 114, 116)
             val broadcaster = field(line, 118, 120)
-            val fmo = field(line, 122, 124)
+            val frequencyManager = field(line, 122, 124)
             val startDate = field(line, 81, 86)
             val stopDate = field(line, 88, 93)
 
@@ -70,11 +64,13 @@ internal object HfccScheduleParser {
                 if (powerKw != null) add("Leistung: $powerKw kW")
                 if (azimuth.isNotBlank()) add("Azimut: $azimuth°")
                 if (modulation.isNotBlank()) add("Modulation: $modulation")
-                if (startDate.isNotBlank() || stopDate.isNotBlank()) {
-                    add("Saison: ${startDate.ifBlank { "?" }}–${stopDate.ifBlank { "?" }}")
+                if (designFrequency != null && designFrequency > 0) {
+                    add("Antennen-Auslegungsfrequenz: $designFrequency kHz")
                 }
-                if (administration.isNotBlank()) add("Verwaltung: $administration")
-                if (fmo.isNotBlank()) add("FMO: $fmo")
+                if (startDate.isNotBlank() || stopDate.isNotBlank()) {
+                    add("Gültigkeit: ${startDate.ifBlank { "?" }}–${stopDate.ifBlank { "?" }}")
+                }
+                if (frequencyManager.isNotBlank()) add("Frequenzmanager: $frequencyManager")
             }.joinToString(" · ")
 
             entries += SenderScheduleEntry(
@@ -85,7 +81,7 @@ internal object HfccScheduleParser {
                 station = broadcaster.ifBlank { "HFCC-Sendung" },
                 language = language,
                 target = target,
-                transmitter = site,
+                transmitter = siteCode,
                 remarks = remarks,
                 persistence = "",
                 source = "HFCC"
@@ -98,11 +94,25 @@ internal object HfccScheduleParser {
     private fun field(line: String, first: Int, last: Int): String =
         line.substring((first - 1).coerceAtMost(line.length), last.coerceAtMost(line.length)).trim()
 
-    private fun isTime(value: String, allow2400: Boolean): Boolean {
+    private fun isStartTime(value: String): Boolean {
         if (value.length != 4 || value.any { !it.isDigit() }) return false
         val hour = value.substring(0, 2).toIntOrNull() ?: return false
         val minute = value.substring(2, 4).toIntOrNull() ?: return false
-        if (allow2400 && hour == 24 && minute == 0) return true
         return hour in 0..23 && minute in 0..59
+    }
+
+    private fun isStopTime(value: String): Boolean {
+        if (value.length != 4 || value.any { !it.isDigit() }) return false
+        val hour = value.substring(0, 2).toIntOrNull() ?: return false
+        val minute = value.substring(2, 4).toIntOrNull() ?: return false
+        return (hour == 24 && minute == 0) || (hour in 0..23 && minute in 0..59)
+    }
+
+    // HFCC numbers Sunday=1 through Saturday=7. Convert to weekday names
+    // because the shared "on air now" evaluator uses Monday-first numbering.
+    private fun normalizeHfccDays(value: String): String {
+        val names = mapOf('1' to "So", '2' to "Mo", '3' to "Di", '4' to "Mi",
+            '5' to "Do", '6' to "Fr", '7' to "Sa")
+        return value.filter { it in '1'..'7' }.mapNotNull { names[it] }.distinct().joinToString(",")
     }
 }
