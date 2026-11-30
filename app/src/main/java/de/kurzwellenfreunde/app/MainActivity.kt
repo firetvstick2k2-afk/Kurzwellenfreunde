@@ -4,7 +4,12 @@ import android.os.Bundle
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,12 +43,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.fillMaxSize
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +60,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -83,6 +99,11 @@ private enum class AppTab(val label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun KurzwellenfreundeApp() {
+    var showSplash by rememberSaveable { mutableStateOf(true) }
+    if (showSplash) {
+        SplashScreen(onContinue = { showSplash = false })
+        return
+    }
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     val context = LocalContext.current
     val preferences = remember {
@@ -143,6 +164,81 @@ private fun KurzwellenfreundeApp() {
                     preferences.edit().putBoolean("offline_mode", it).apply()
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SplashScreen(onContinue: () -> Unit) {
+    LaunchedEffect(Unit) {
+        delay(5000)
+        onContinue()
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(onClick = onContinue),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.kurzwellenfreunde_splash),
+            contentDescription = "Kurzwellenfreunde – Weltraum und Radioteleskope",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit
+        )
+        ShootingStarOverlay()
+        Column(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                "TIPPE ZUM STARTEN",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            )
+            Text(
+                "Automatischer Start nach 5 Sekunden",
+                color = Color(0xFFB8DFFF),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShootingStarOverlay() {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(900)
+        progress.animateTo(1f, animationSpec = tween(durationMillis = 520))
+    }
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        if (progress.value < 1f) {
+            val p = progress.value
+            val start = Offset(size.width * 0.78f, size.height * 0.17f)
+            val end = Offset(size.width * 0.53f, size.height * 0.09f)
+            val current = Offset(
+                start.x + (end.x - start.x) * p,
+                start.y + (end.y - start.y) * p
+            )
+            val tail = Offset(current.x + size.width * 0.075f, current.y + size.height * 0.025f)
+            drawLine(
+                color = Color(0x5580DFFF),
+                start = tail,
+                end = current,
+                strokeWidth = 12.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color(0xFFECFAFF),
+                start = tail,
+                end = current,
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round
+            )
         }
     }
 }
