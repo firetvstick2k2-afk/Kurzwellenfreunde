@@ -132,7 +132,7 @@ private class BandOpeningRepository(context:Context) {
         require(matched>0){"No rated HF bands"}
         updateWspr(rows)
         updateVhf(rows)
-        OpeningSnapshot(rows,updated,true,age>=7200,false,false,"Daten aktuell")
+        return OpeningSnapshot(rows,updated,true,age>=7200,false,false,"Daten aktuell")
     }
 
     private fun updateWspr(rows:MutableList<OpeningRow>){
