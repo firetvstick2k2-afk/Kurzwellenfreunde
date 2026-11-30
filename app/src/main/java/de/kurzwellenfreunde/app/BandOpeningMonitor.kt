@@ -183,8 +183,8 @@ fun BandOpeningMonitorScreen(offlineMode:Boolean){
     val repo=remember{BandOpeningRepository(context.applicationContext)}
     var page by remember{mutableIntStateOf(0)}
     val s=repo.state
-    DisposableEffect(repo){repo.refresh(offlineMode);onDispose{repo.close()}}
-    LaunchedEffect(offlineMode){if(offlineMode)repo.refresh(true)}
+    DisposableEffect(repo){onDispose{repo.close()}}
+    LaunchedEffect(offlineMode){repo.refresh(offlineMode)}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
             Column{Text("HF BANDMONITOR",fontSize=23.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary);Text("Ausbreitung · Tag und Nacht",style=MaterialTheme.typography.bodySmall)}
