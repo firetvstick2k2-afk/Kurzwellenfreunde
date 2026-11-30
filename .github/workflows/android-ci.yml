@@ -32,11 +32,11 @@ jobs:
           packages: ''
       - name: Install Android platform
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - name: Upload debug APK
+      - name: Build named debug APK
+        run: gradle --no-daemon packageNamedDebugApk
+      - name: Upload APK only
         uses: actions/upload-artifact@v4
         with:
-          name: kurzwellenfreunde-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Kurzwellenfreunde-apk
+          path: app/build/outputs/named-apk/Kurzwellenfreunde.apk
           if-no-files-found: error
