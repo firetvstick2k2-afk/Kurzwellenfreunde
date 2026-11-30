@@ -74,12 +74,15 @@ private class BandOpeningRepository(context:Context) {
     }
     fun close(){worker.shutdown()}
 
-    private fun readCache():OpeningSnapshot = try {
-        val j=JSONObject(prefs.getString("snapshot",null)?:return OpeningSnapshot())
-        val a=j.getJSONArray("rows")
-        OpeningSnapshot(List(29){i->val r=a.getJSONObject(i);OpeningRow(status(r.optString("day")),status(r.optString("night")))},
-            j.optString("updated"),j.optBoolean("valid"),true,false,false,"Gespeicherter Datenstand")
-    } catch(e:Exception){OpeningSnapshot()}
+    private fun readCache():OpeningSnapshot {
+        return try {
+            val raw = prefs.getString("snapshot", null) ?: return OpeningSnapshot()
+            val j=JSONObject(raw)
+            val a=j.getJSONArray("rows")
+            OpeningSnapshot(List(29){i->val r=a.getJSONObject(i);OpeningRow(status(r.optString("day")),status(r.optString("night")))},
+                j.optString("updated"),j.optBoolean("valid"),true,false,false,"Gespeicherter Datenstand")
+        } catch(e:Exception){OpeningSnapshot()}
+    }
 
     private fun encode(s:OpeningSnapshot):String {
         val a=JSONArray()
