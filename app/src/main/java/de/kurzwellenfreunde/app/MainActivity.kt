@@ -399,8 +399,13 @@ private fun SenderSearchScreen(offlineMode: Boolean) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(entry.station, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text("%.1f kHz · %s UTC · %s".format(entry.frequencyKHz, entry.timeUtc, entry.days.ifBlank { "täglich/ohne Angabe" }))
-                    Text("Land: ${entry.country} · Sprache: ${entry.language} · Ziel: ${entry.target}")
-                    Text("Senderstandort: ${entry.transmitter}", style = MaterialTheme.typography.bodySmall)
+                    if (entry.source == "HFCC") {
+                        Text("Verwaltungscode: ${entry.country} · Sprache: ${entry.language} · Ziel: ${entry.target}")
+                        Text("Veranstaltercode: ${entry.station} · Standortcode: ${entry.transmitter}", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text("Land: ${entry.country} · Sprache: ${entry.language} · Ziel: ${entry.target}")
+                        Text("Senderstandort: ${entry.transmitter}", style = MaterialTheme.typography.bodySmall)
+                    }
                     Text("Datenquelle: ${entry.source}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     if (entry.remarks.isNotBlank()) Text("Hinweis: ${entry.remarks}", style = MaterialTheme.typography.bodySmall)
                     Text(if (entry.timeUtc.isNotBlank()) "Laut Sendeplan aktiv/geplant – tatsächlicher Empfang nicht garantiert." else "Sendeplan-Eintrag", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
