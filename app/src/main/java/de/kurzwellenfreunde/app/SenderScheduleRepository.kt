@@ -274,8 +274,15 @@ internal object SenderScheduleRepository {
         val now = java.time.LocalTime.now(ZoneOffset.UTC)
         val range = entry.timeUtc.trim()
         if (range.length < 9 || range[4] != '-') return false
-        val start = runCatching { java.time.LocalTime.of(range.substring(0, 2).toInt(), range.substring(2, 4).toInt()) }.getOrNull() ?: return false
-        val end = runCatching { java.time.LocalTime.of(range.substring(5, 7).toInt(), range.substring(7, 9).toInt()) }.getOrNull() ?: return false
+        fun parseUtcTime(value: String): java.time.LocalTime? {
+            if (value == "2400") return java.time.LocalTime.MIDNIGHT
+            val hour = value.take(2).toIntOrNull() ?: return null
+            val minute = value.drop(2).take(2).toIntOrNull() ?: return null
+            if (hour !in 0..23 || minute !in 0..59) return null
+            return java.time.LocalTime.of(hour, minute)
+        }
+        val start = parseUtcTime(range.substring(0, 4)) ?: return false
+        val end = parseUtcTime(range.substring(5, 9)) ?: return false
         val wrapsMidnight = !end.isAfter(start)
         val timeMatches = if (wrapsMidnight) !now.isBefore(start) || now.isBefore(end) else !now.isBefore(start) && now.isBefore(end)
         if (!timeMatches) return false
@@ -293,7 +300,8 @@ internal object SenderScheduleRepository {
             java.time.DayOfWeek.SATURDAY -> "Sa"
             java.time.DayOfWeek.SUNDAY -> "So"
         }
-        val dayMatches = dayText.contains(dayNumber) || dayText.split(',', ' ').any { it.equals(dayName, true) }
+        val dayMatches = dayText.filter { it in '1'..'7' }.contains(dayNumber) ||
+            dayText.split(',', ' ', ';', '-').any { it.equals(dayName, true) }
         if (dayMatches) return true
         if (wrapsMidnight && now.isBefore(end)) {
             val yesterday = today.minus(1).value.toString()
@@ -306,7 +314,8 @@ internal object SenderScheduleRepository {
                 java.time.DayOfWeek.SATURDAY -> "Sa"
                 java.time.DayOfWeek.SUNDAY -> "So"
             }
-            return dayText.contains(yesterday) || dayText.split(',', ' ').any { it.equals(yesterdayName, true) }
+            return dayText.filter { it in '1'..'7' }.contains(yesterday) ||
+                dayText.split(',', ' ', ';', '-').any { it.equals(yesterdayName, true) }
         }
         return false
     }
