@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -104,7 +105,7 @@ private fun KurzwellenfreundeTheme(content: @Composable () -> Unit) {
 }
 
 private enum class AppTab(val label: String) {
-    HOME("Start"), BAND_MONITOR("HF"), SEARCH("Sender"),
+    HOME("Start"), BAND_MONITOR("HF"), LIVE("LIVE"), SEARCH("Sender"),
     LOGBOOK("Logbuch"), MORE("Mehr")
 }
 
@@ -145,6 +146,7 @@ private fun KurzwellenfreundeApp() {
                         AppTab.HOME -> Icons.Filled.Home
                         AppTab.SEARCH -> Icons.Filled.Search
                         AppTab.BAND_MONITOR -> Icons.Filled.Public
+                        AppTab.LIVE -> Icons.Filled.RssFeed
                         AppTab.LOGBOOK -> Icons.Filled.MenuBook
                         AppTab.MORE -> Icons.Filled.Settings
                     }
@@ -169,6 +171,7 @@ private fun KurzwellenfreundeApp() {
                     onOpenLogbook = { selectedTab = AppTab.LOGBOOK }
                 )
                 AppTab.SEARCH -> SenderSearchScreen(offlineMode)
+                AppTab.LIVE -> LiveOnAirScreen()
                 AppTab.BAND_MONITOR -> BandOpeningMonitorScreen(offlineMode)
                 AppTab.LOGBOOK -> LogbookScreen()
                 AppTab.MORE -> MoreScreen(offlineMode) {
