@@ -478,9 +478,12 @@ private fun LogbookScreen() {
 private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> Unit) {
     var downloadStatus by rememberSaveable { mutableStateOf("") }
     var isDownloading by rememberSaveable { mutableStateOf(false) }
+    var hfccDownloadStatus by rememberSaveable { mutableStateOf("") }
+    var isHfccDownloading by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val savedStatus = remember { SenderScheduleRepository.eiBiDownloadStatus(context) }
+    val savedHfccStatus = remember { SenderScheduleRepository.hfccDownloadStatus(context) }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -545,6 +548,37 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                     "Der gespeicherte Datenbestand bleibt für die Suche im Offline-Modus verfügbar.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                androidx.compose.material3.HorizontalDivider()
+                Text("HFCC-Livequelle", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Weltweiter internationaler Kurzwellensendeplan (B26). Wird in der Online-Suche als Hauptquelle verwendet.")
+                Text(
+                    if (hfccDownloadStatus.isNotBlank()) hfccDownloadStatus else savedHfccStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                OutlinedButton(
+                    enabled = !isHfccDownloading,
+                    onClick = {
+                        isHfccDownloading = true
+                        hfccDownloadStatus = "HFCC-Daten werden heruntergeladen und geprüft …"
+                        scope.launch {
+                            try {
+                                val report = SenderScheduleRepository.refreshHfcc(context)
+                                hfccDownloadStatus = report.message +
+                                    if (report.success) " ${report.entries} Sendungen gespeichert." else ""
+                            } catch (error: Exception) {
+                                hfccDownloadStatus = "HFCC-Download fehlgeschlagen: ${error.message ?: "unbekannter Fehler"}"
+                            } finally {
+                                isHfccDownloading = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text(if (isHfccDownloading) "HFCC-Download läuft …" else "HFCC-Sendeplan aktualisieren")
+                }
             }
         }
         listOf(
