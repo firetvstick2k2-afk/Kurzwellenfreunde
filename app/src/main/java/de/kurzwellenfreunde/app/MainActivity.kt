@@ -80,13 +80,22 @@ class MainActivity : ComponentActivity() {
 }
 
 private val RadioColors = darkColorScheme(
-    primary = Color(0xFF80CBC4),
-    secondary = Color(0xFFFFC078),
-    background = Color(0xFF0B1216),
-    surface = Color(0xFF152229),
-    onPrimary = Color(0xFF06201E),
-    onBackground = Color(0xFFE7F0F2),
-    onSurface = Color(0xFFE7F0F2)
+    primary = Color(0xFF087BFF),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF102B4C),
+    onPrimaryContainer = Color(0xFFB8DCFF),
+    secondary = Color(0xFF35A1FF),
+    onSecondary = Color(0xFF04101F),
+    secondaryContainer = Color(0xFF142B46),
+    onSecondaryContainer = Color(0xFFD4E9FF),
+    tertiary = Color(0xFF80C5FF),
+    background = Color(0xFF05070D),
+    surface = Color(0xFF101C30),
+    surfaceVariant = Color(0xFF17263B),
+    onBackground = Color(0xFFF2F7FF),
+    onSurface = Color(0xFFF2F7FF),
+    onSurfaceVariant = Color(0xFFB9C9DC),
+    outline = Color(0xFF45617F)
 )
 
 @Composable
@@ -204,7 +213,7 @@ private fun SplashScreen(onContinue: () -> Unit) {
             )
             Text(
                 "Automatischer Start nach 5 Sekunden",
-                color = Color(0xFFB8DFFF),
+                color = Color(0xFF80C5FF),
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -229,7 +238,7 @@ private fun ShootingStarOverlay() {
             )
             val tail = Offset(current.x + size.width * 0.075f, current.y + size.height * 0.025f)
             drawLine(
-                color = Color(0x5580DFFF),
+                color = Color(0x66087BFF),
                 start = tail,
                 end = current,
                 strokeWidth = 12.dp.toPx(),
