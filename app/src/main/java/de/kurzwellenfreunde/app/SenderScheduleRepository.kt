@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.ZipInputStream
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -32,6 +33,7 @@ internal data class SenderSearchResult(
 internal object SenderScheduleRepository {
     private const val PREFS = "kurzwellenfreunde_settings"
     private const val SOURCE_NAME = "EiBi"
+    private const val HFCC_PREF_KEY = "schedule_hfcc_b26"
 
     private fun cacheKey(season: String) = "schedule_eibi_$season"
 
@@ -72,6 +74,69 @@ internal object SenderScheduleRepository {
         DownloadReport(false, "EiBi-Download fehlgeschlagen: $lastError")
     }
 
+    internal suspend fun refreshHfcc(context: Context): DownloadReport = withContext(Dispatchers.IO) {
+        val address = "https://new.hfcc.org/data/b26/b26allx2.zip"
+        val attempt = downloadHfccZip(address)
+        val raw = attempt.first
+        if (raw == null) return@withContext DownloadReport(false, "HFCC-Download fehlgeschlagen: ${attempt.second}")
+        val count = HfccScheduleParser.parse(raw).entries.size
+        if (count < 100) return@withContext DownloadReport(false, "HFCC-Datei geladen, aber nur $count gültige Sendungen erkannt.")
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(HFCC_PREF_KEY, raw)
+            .putString("hfcc_last_success", java.time.Instant.now().toString())
+            .putInt("hfcc_last_count", count)
+            .apply()
+        DownloadReport(true, "HFCC B26 erfolgreich gespeichert.", count)
+    }
+
+    internal fun hfccDownloadStatus(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val timestamp = prefs.getString("hfcc_last_success", null)
+        val count = prefs.getInt("hfcc_last_count", 0)
+        return if (timestamp == null) "HFCC B26 noch nicht heruntergeladen."
+        else "Letzter HFCC-Download: $timestamp · $count Sendungen"
+    }
+
+    private fun downloadHfccZip(address: String): Pair<String?, String> {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(address).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20000
+                readTimeout = 45000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Kurzwellenfreunde-Android/0.1")
+                setRequestProperty("Accept", "application/zip,application/octet-stream,*/*")
+            }
+            val status = connection.responseCode
+            if (status !in 200..299) return null to "HTTP $status"
+            var bestText: String? = null
+            var bestCount = 0
+            ZipInputStream(connection.inputStream).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (!entry.isDirectory && entry.size != 0L && entry.name.substringAfterLast('/').isNotBlank()) {
+                        val bytes = zip.readBytes()
+                        if (bytes.isNotEmpty()) {
+                            val candidate = String(bytes, Charsets.ISO_8859_1)
+                            val count = HfccScheduleParser.parse(candidate).entries.size
+                            if (count > bestCount) {
+                                bestCount = count
+                                bestText = candidate
+                            }
+                        }
+                    }
+                    zip.closeEntry()
+                }
+            }
+            if (bestText == null) null to "ZIP enthält keine lesbare HFCC-Sendetabelle."
+            else bestText to "HTTP $status · $bestCount Sendungen erkannt"
+        } catch (error: Exception) {
+            null to "${error.javaClass.simpleName}: ${error.message ?: "keine Details"}"
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     internal fun eiBiDownloadStatus(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val timestamp = prefs.getString("eibi_last_success", null)
@@ -85,52 +150,47 @@ internal object SenderScheduleRepository {
         withContext(Dispatchers.IO) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val season = currentSeasonCode()
-            val cacheKey = cacheKey(season)
-            var raw = prefs.getString(cacheKey, null)
-            var sourceMessage = "Lokaler EiBi-Datenbestand ($season)"
-
-            if (!offlineOnly) {
-                val attempt = downloadDetailed("https://www.eibispace.de/dx/sked-$season.csv")
-                val downloaded = attempt.first
-                if (downloaded != null && parse(downloaded).size >= 100) {
-                    raw = downloaded
-                    val count = parse(downloaded).size
-                    prefs.edit()
-                        .putString(cacheKey, downloaded)
-                        .putString("eibi_last_success", java.time.Instant.now().toString())
-                        .putInt("eibi_last_count", count)
-                        .putString("eibi_last_season", season)
-                        .apply()
-                    sourceMessage = "EiBi $season · online aktualisiert"
-                } else if (raw != null) {
-                    sourceMessage = "EiBi · Online-Abruf fehlgeschlagen (${attempt.second}), lokaler Datenstand"
-                } else {
-                    return@withContext SenderSearchResult(
-                        emptyList(),
-                        "EiBi-Sendeplan konnte nicht geladen werden: ${attempt.second}",
-                        SOURCE_NAME
-                    )
-                }
-            }
-
-            if (raw.isNullOrBlank()) {
-                return@withContext SenderSearchResult(
-                    emptyList(),
-                    "Noch keine lokalen Sendedaten vorhanden. Bitte im Online-Modus einmal aktualisieren.",
-                    SOURCE_NAME
-                )
-            }
-
-            val allEntries = parse(raw)
-            if (allEntries.size < 100) {
-                return@withContext SenderSearchResult(emptyList(),
-                    "Der EiBi-Datensatz enthält zu wenige gültige Einträge (${allEntries.size}).",
-                    sourceMessage, allEntries.size)
-            }
             val normalized = query.trim().replace(',', '.')
             val numeric = normalized.toDoubleOrNull()
             val onAirNow = normalized.isBlank()
-            val matches = allEntries.asSequence()
+
+            val entries: List<SenderScheduleEntry>
+            val sourceMessage: String
+            if (offlineOnly) {
+                val raw = prefs.getString(cacheKey(season), null)
+                if (raw.isNullOrBlank()) {
+                    return@withContext SenderSearchResult(emptyList(),
+                        "Kein lokaler EiBi-Datenbestand vorhanden. Bitte unter Mehr → Sendeplandaten herunterladen.",
+                        "EiBi")
+                }
+                entries = parse(raw)
+                sourceMessage = "Offline · EiBi $season"
+            } else {
+                val cachedHfcc = prefs.getString(HFCC_PREF_KEY, null)
+                val attempt = downloadHfccZip("https://new.hfcc.org/data/b26/b26allx2.zip")
+                val hfccRaw = attempt.first ?: cachedHfcc
+                if (hfccRaw.isNullOrBlank()) {
+                    return@withContext SenderSearchResult(emptyList(),
+                        "HFCC-Livequelle nicht erreichbar: ${attempt.second}. Bitte Verbindung prüfen oder später erneut versuchen.",
+                        "HFCC")
+                }
+                entries = HfccScheduleParser.parse(hfccRaw).entries
+                if (entries.size < 100) {
+                    return@withContext SenderSearchResult(emptyList(),
+                        "HFCC-Datensatz enthält zu wenige gültige Sendungen (${entries.size}).",
+                        "HFCC", entries.size)
+                }
+                if (attempt.first != null) {
+                    prefs.edit()
+                        .putString(HFCC_PREF_KEY, hfccRaw)
+                        .putString("hfcc_last_success", java.time.Instant.now().toString())
+                        .putInt("hfcc_last_count", entries.size)
+                        .apply()
+                }
+                sourceMessage = if (attempt.first != null) "HFCC B26 · live aktualisiert" else "HFCC B26 · lokaler Cache (Liveabruf: ${attempt.second})"
+            }
+
+            val matches = entries.asSequence()
                 .filter { bandMeters == "Alle" || bandFor(it.frequencyKHz) == bandMeters }
                 .filter { languageFilter.isBlank() || it.language.equals(languageFilter, true) }
                 .filter { entry ->
@@ -143,10 +203,10 @@ internal object SenderScheduleRepository {
                 .sortedBy { it.frequencyKHz }.take(250).toList()
             SenderSearchResult(matches,
                 if (matches.isEmpty()) {
-                    if (onAirNow) "Laut EiBi-Sendeplan ist gerade keine Sendung in dieser Auswahl aktiv." else "Keine passenden Sendungen gefunden."
+                    if (onAirNow) "Laut $sourceMessage ist gerade keine Sendung in dieser Auswahl geplant." else "Keine passenden Sendungen gefunden."
                 } else if (onAirNow) "${matches.size} aktuell geplante Sendungen · Zeiten in UTC"
                 else "${matches.size} Treffer · Zeiten in UTC",
-                "$sourceMessage · ${allEntries.size} Sendungen im Datensatz", allEntries.size)
+                "$sourceMessage · ${entries.size} Sendungen im Datensatz", entries.size)
         }
 
     private fun downloadDetailed(address: String): Pair<String?, String> {
