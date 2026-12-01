@@ -435,6 +435,81 @@ private fun SenderSearchScreen(offlineMode: Boolean) {
 }
 
 @Composable
+private fun LiveOnAirScreen() {
+    val context = LocalContext.current
+    var loading by remember { mutableStateOf(false) }
+    var lastUpdate by rememberSaveable { mutableStateOf("Wird beim Öffnen geladen") }
+    var scheduledCount by remember { mutableStateOf<Int?>(null) }
+    var status by rememberSaveable { mutableStateOf("Prüfe aktuelle Sendezeiten und verfügbare Ausbreitungsdaten …") }
+
+    suspend fun refreshSchedule() {
+        if (loading) return
+        loading = true
+        try {
+            val result = SenderScheduleRepository.search(context, "", false)
+            scheduledCount = result.entries.size
+            status = if (result.entries.isEmpty()) result.message else
+                "Es sind ${result.entries.size} Sendungen laut Sendeplan aktiv. Eine belastbare Empfangsprognose für deinen Standort ist derzeit noch nicht verfügbar."
+            lastUpdate = java.time.LocalTime.now(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        } catch (error: Exception) {
+            status = "Aktualisierung nicht möglich: ${error.message ?: "Verbindung prüfen"}"
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            refreshSchedule()
+            kotlinx.coroutines.delay(15 * 60 * 1000L)
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF102B4C))
+        ) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(9.dp).background(Color(0xFF36D17C), androidx.compose.foundation.shape.CircleShape))
+                    Text("ON AIR", color = Color(0xFF7FFFB1), fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                }
+                Text("LIVE ON AIR", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text("Sendungen zur aktuellen UTC-Zeit · automatische Prüfung alle 15 Minuten",
+                    color = Color(0xFFD4E9FF), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Empfangbare Sender", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text("Letzte Prüfung: $lastUpdate", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(if (loading) "Prüfe …" else "AUTO", color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold)
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (loading) CircularProgressIndicator()
+                Text(if (scheduledCount == null) "Sendeplan wird geprüft" else "Empfangsprognose noch in Vorbereitung",
+                    fontWeight = FontWeight.Bold)
+                Text(status)
+                Text(
+                    "Ein Sendeplaneintrag bestätigt weder eine tatsächliche Ausstrahlung noch den Empfang an deinem Standort. Sender werden hier erst als „Gut“ oder „Sehr gut“ angezeigt, wenn Standort-, Senderstandort- und Ausbreitungsdaten eine nachvollziehbare Bewertung erlauben.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PropagationScreen() {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
