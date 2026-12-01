@@ -20,7 +20,11 @@ internal data class SenderScheduleEntry(
     val transmitter: String,
     val remarks: String = "",
     val persistence: String = "",
-    val source: String = "EiBi"
+    val source: String = "EiBi",
+    val powerKw: Int? = null,
+    val azimuthDegrees: Double? = null,
+    val startDate: String = "",
+    val stopDate: String = ""
 )
 
 internal data class SenderSearchResult(
@@ -300,7 +304,8 @@ internal object SenderScheduleRepository {
             java.time.DayOfWeek.SATURDAY -> "Sa"
             java.time.DayOfWeek.SUNDAY -> "So"
         }
-        val dayMatches = dayText.filter { it in '1'..'7' }.contains(dayNumber) ||
+        val numericDays = dayText.filter { it in '1'..'7' }.toSet()
+        val dayMatches = dayNumber.first() in numericDays ||
             dayText.split(',', ' ', ';', '-').any { it.equals(dayName, true) }
         if (dayMatches) return true
         if (wrapsMidnight && now.isBefore(end)) {
@@ -314,7 +319,7 @@ internal object SenderScheduleRepository {
                 java.time.DayOfWeek.SATURDAY -> "Sa"
                 java.time.DayOfWeek.SUNDAY -> "So"
             }
-            return dayText.filter { it in '1'..'7' }.contains(yesterday) ||
+            return yesterday.first() in numericDays ||
                 dayText.split(',', ' ', ';', '-').any { it.equals(yesterdayName, true) }
         }
         return false
