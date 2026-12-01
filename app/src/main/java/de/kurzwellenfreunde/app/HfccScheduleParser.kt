@@ -84,7 +84,11 @@ internal object HfccScheduleParser {
                 transmitter = siteCode,
                 remarks = remarks,
                 persistence = "",
-                source = "HFCC"
+                source = "HFCC",
+                powerKw = powerKw,
+                azimuthDegrees = azimuth.toDoubleOrNull(),
+                startDate = startDate,
+                stopDate = stopDate
             )
         }
 
