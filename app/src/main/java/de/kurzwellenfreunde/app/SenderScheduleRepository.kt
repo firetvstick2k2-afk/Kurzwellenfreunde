@@ -49,33 +49,24 @@ internal object SenderScheduleRepository {
 
     suspend fun downloadEiBi(context: Context): DownloadReport = withContext(Dispatchers.IO) {
         val season = currentSeasonCode()
-        val urls = listOf(
-            "https://www.eibispace.de/dx/sked-$season.csv",
-            "https://eibispace.de/dx/sked-$season.csv"
-        )
-        var lastError = "Keine Verbindung zum EiBi-Server."
-        for (address in urls) {
-            val attempt = downloadDetailed(address)
-            val body = attempt.first
-            if (body == null) {
-                lastError = "$address: ${attempt.second}"
-                continue
-            }
-            val parsed = parse(body)
-            if (parsed.size < 100) {
-                lastError = "$address: Datei geladen, aber nur ${parsed.size} gültige Datensätze erkannt."
-                continue
-            }
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            prefs.edit()
-                .putString(cacheKey(season), body)
-                .putString("eibi_last_success", java.time.Instant.now().toString())
-                .putInt("eibi_last_count", parsed.size)
-                .putString("eibi_last_season", season)
-                .apply()
-            return@withContext DownloadReport(true, "EiBi $season erfolgreich gespeichert.", parsed.size)
+        // Same original plain-text schedule used by ATS Mini; the seasonal CSV
+        // endpoint has a different format and its TLS chain currently fails.
+        val address = "http://eibispace.de/dx/eibi.txt"
+        val attempt = downloadDetailed(address)
+        val body = attempt.first
+            ?: return@withContext DownloadReport(false, "EiBi-Download fehlgeschlagen: ${attempt.second}")
+        val parsed = parseEiBiText(body)
+        if (parsed.size < 100) {
+            return@withContext DownloadReport(false,
+                "EiBi-Datei geladen, aber nur ${parsed.size} gültige Sendungen erkannt. Der bisherige Datenbestand bleibt erhalten.")
         }
-        DownloadReport(false, "EiBi-Download fehlgeschlagen: $lastError")
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(cacheKey(season), body)
+            .putString("eibi_last_success", java.time.Instant.now().toString())
+            .putInt("eibi_last_count", parsed.size)
+            .putString("eibi_last_season", season)
+            .apply()
+        DownloadReport(true, "EiBi-Originaldaten erfolgreich gespeichert.", parsed.size)
     }
 
     internal suspend fun refreshHfcc(context: Context): DownloadReport = withContext(Dispatchers.IO) {
@@ -229,7 +220,7 @@ internal object SenderScheduleRepository {
                 val detail = runCatching { connection.errorStream?.bufferedReader()?.use { it.readText().take(240) } }.getOrNull()
                 null to "HTTP $status${if (detail.isNullOrBlank()) "" else " · $detail"}"
             } else {
-                val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val body = connection.inputStream.use { input -> String(input.readBytes(), Charsets.ISO_8859_1) }
                 body to "HTTP $status"
             }
         } catch (error: Exception) {
@@ -239,7 +230,13 @@ internal object SenderScheduleRepository {
         }
     }
 
-    private fun parse(raw: String): List<SenderScheduleEntry> = raw.lineSequence()
+    private fun parse(raw: String): List<SenderScheduleEntry> {
+        // Keep compatibility with any previously cached seasonal CSV file.
+        val firstDataLine = raw.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        return if (firstDataLine.contains(';')) parseCsv(raw) else parseEiBiText(raw)
+    }
+
+    private fun parseCsv(raw: String): List<SenderScheduleEntry> = raw.lineSequence()
         .mapNotNull { line ->
             val fields = line.trim().removePrefix("\uFEFF").split(';')
             if (fields.size < 11) return@mapNotNull null
@@ -256,6 +253,46 @@ internal object SenderScheduleRepository {
                 transmitter = fields[7].trim(),
                 persistence = fields[8].trim(),
                 remarks = listOf(fields.getOrNull(9), fields.getOrNull(10)).filterNotNull().joinToString(" ").trim(),
+                source = "EiBi"
+            )
+        }.toList()
+
+    /**
+     * Parses EiBi's original fixed-width eibi.txt layout exactly like ATS Mini:
+     * frequency: 14 chars, UTC time: 9 chars, ignored metadata: 11 chars,
+     * station name: 24 chars. ATS Mini uses these same column boundaries.
+     */
+    internal fun parseEiBiText(raw: String): List<SenderScheduleEntry> = raw.lineSequence()
+        .mapNotNull { sourceLine ->
+            val line = sourceLine.removePrefix("\uFEFF").trimEnd('\r', ' ', '\t')
+            if (line.length < 58 || line.isBlank()) return@mapNotNull null
+            val frequency = line.substring(0, 14).trim().toDoubleOrNull()
+                ?: return@mapNotNull null
+            if (frequency !in 100.0..30000.0) return@mapNotNull null
+
+            val time = line.substring(14, 23).trim()
+            if (!time.matches(Regex("\\d{4}-\\d{4}"))) return@mapNotNull null
+            val startHour = time.substring(0, 2).toIntOrNull() ?: return@mapNotNull null
+            val startMinute = time.substring(2, 4).toIntOrNull() ?: return@mapNotNull null
+            val endHour = time.substring(5, 7).toIntOrNull() ?: return@mapNotNull null
+            val endMinute = time.substring(7, 9).toIntOrNull() ?: return@mapNotNull null
+            if (startHour !in 0..24 || endHour !in 0..24 ||
+                startMinute !in 0..59 || endMinute !in 0..59 ||
+                (startHour == 24 && startMinute != 0) || (endHour == 24 && endMinute != 0)
+            ) return@mapNotNull null
+
+            val station = line.substring(34, 58).trim()
+            if (station.isBlank() || station.contains("Jammer", ignoreCase = true)) return@mapNotNull null
+            SenderScheduleEntry(
+                frequencyKHz = frequency,
+                timeUtc = time,
+                days = "",
+                country = "",
+                station = station,
+                language = "",
+                target = "",
+                transmitter = "",
+                remarks = line.substring(58).trim(),
                 source = "EiBi"
             )
         }.toList()
