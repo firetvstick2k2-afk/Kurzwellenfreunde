@@ -467,9 +467,16 @@ private fun LiveOnAirScreen() {
                 locationMessage = "Kein aktueller Standort-Fix. Der gespeicherte Locator oder die PLZ bleibt als Alternative erhalten."
             } else {
                 val grid = Maidenhead.fromCoordinates(location.latitude, location.longitude)
-                prefs.edit().putString("live_gps_locator", grid).apply()
+                prefs.edit()
+                    .putString("live_gps_locator", grid)
+                    .putString("location_type", "gps")
+                    .putString("location_value", grid)
+                    .putString("location_locator_input", grid)
+                    .putString("location_latitude", location.latitude.toString())
+                    .putString("location_longitude", location.longitude.toString())
+                    .apply()
                 locationLabel = "Aktueller GPS-QTH: $grid"
-                locationMessage = "Standort einmalig aktualisiert. Keine Hintergrund-Ortung."
+                locationMessage = "Standort einmalig aktualisiert und als aktiver QTH gespeichert. Keine Hintergrund-Ortung."
             }
         }
     }
