@@ -246,20 +246,32 @@ internal object SenderScheduleRepository {
                         "HFCC-Livequelle nicht erreichbar: ${attempt.second}. Bitte Verbindung prüfen oder später erneut versuchen.",
                         "HFCC")
                 }
-                entries = HfccScheduleParser.parse(hfccRaw).entries
-                if (entries.size < 100) {
+                val hfccEntries = HfccScheduleParser.parse(hfccRaw).entries
+                if (hfccEntries.size < 100) {
                     return@withContext SenderSearchResult(emptyList(),
-                        "HFCC-Datensatz enthält zu wenige gültige Sendungen (${entries.size}).",
-                        "HFCC", entries.size)
+                        "HFCC-Datensatz enthält zu wenige gültige Sendungen (${hfccEntries.size}).",
+                        "HFCC", hfccEntries.size)
                 }
                 if (attempt.first != null) {
                     prefs.edit()
                         .putString(HFCC_PREF_KEY, hfccRaw)
                         .putString("hfcc_last_success", java.time.Instant.now().toString())
-                        .putInt("hfcc_last_count", entries.size)
+                        .putInt("hfcc_last_count", hfccEntries.size)
                         .apply()
                 }
-                sourceMessage = if (attempt.first != null) "HFCC B26 · live aktualisiert" else "HFCC B26 · lokaler Cache (Liveabruf: ${attempt.second})"
+                val aokiEntries = prefs.getString(AOKI_PREF_KEY, null)
+                    ?.let { AokiScheduleParser.parse(it).entries }.orEmpty()
+                // Prefer AOKI's named transmitter sites and coordinates when a schedule row overlaps.
+                entries = (aokiEntries + hfccEntries).distinctBy {
+                    "${it.frequencyKHz}|${it.timeUtc}|${it.station.lowercase()}|${it.transmitter.lowercase()}"
+                }
+                sourceMessage = if (attempt.first != null) {
+                    if (aokiEntries.isNotEmpty()) "AOKI B26 + HFCC B26 · HFCC live aktualisiert"
+                    else "HFCC B26 · live aktualisiert"
+                } else {
+                    if (aokiEntries.isNotEmpty()) "AOKI B26 + HFCC B26 · HFCC Cache"
+                    else "HFCC B26 · lokaler Cache (Liveabruf: ${attempt.second})"
+                }
             }
 
             val matches = entries.asSequence()
