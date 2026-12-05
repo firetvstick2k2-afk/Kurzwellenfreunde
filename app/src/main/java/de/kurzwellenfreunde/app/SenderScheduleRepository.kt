@@ -24,7 +24,9 @@ internal data class SenderScheduleEntry(
     val powerKw: Int? = null,
     val azimuthDegrees: Double? = null,
     val startDate: String = "",
-    val stopDate: String = ""
+    val stopDate: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null
 )
 
 internal data class SenderSearchResult(
@@ -38,6 +40,8 @@ internal object SenderScheduleRepository {
     private const val PREFS = "kurzwellenfreunde_settings"
     private const val SOURCE_NAME = "EiBi"
     private const val HFCC_PREF_KEY = "schedule_hfcc_b26"
+    private const val AOKI_PREF_KEY = "schedule_aoki_b26"
+    private const val AOKI_B26_URL = "https://www1.m2.mediacat.ne.jp/binews/us/xz/xzb26.zip"
 
     private fun cacheKey(season: String) = "schedule_eibi_$season"
 
@@ -82,6 +86,79 @@ internal object SenderScheduleRepository {
             .putInt("hfcc_last_count", count)
             .apply()
         DownloadReport(true, "HFCC B26 erfolgreich gespeichert.", count)
+    }
+
+
+    internal suspend fun refreshAoki(context: Context): DownloadReport = withContext(Dispatchers.IO) {
+        val attempt = downloadAokiZip(AOKI_B26_URL)
+        val raw = attempt.first
+            ?: return@withContext DownloadReport(false, "AOKI-B26-Download fehlgeschlagen: ${attempt.second}")
+        val report = AokiScheduleParser.parse(raw)
+        if (report.entries.size < 100) {
+            return@withContext DownloadReport(false,
+                "AOKI-Datei geladen, aber nur ${report.entries.size} gültige Sendungen erkannt. Der bisherige Datenbestand bleibt erhalten.")
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(AOKI_PREF_KEY, raw)
+            .putString("aoki_last_success", java.time.Instant.now().toString())
+            .putInt("aoki_last_count", report.entries.size)
+            .putString("aoki_last_title", report.title)
+            .apply()
+        DownloadReport(true, "AOKI B26 erfolgreich geprüft und gespeichert.", report.entries.size)
+    }
+
+    internal fun aokiDownloadStatus(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val timestamp = prefs.getString("aoki_last_success", null)
+        val count = prefs.getInt("aoki_last_count", 0)
+        val title = prefs.getString("aoki_last_title", null).orEmpty()
+        return if (timestamp == null) "AOKI B26 noch nicht heruntergeladen."
+        else "Letzter Download: $timestamp · $count Einträge · $title"
+    }
+
+    private fun downloadAokiZip(address: String): Pair<String?, String> {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(address).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20000
+                readTimeout = 60000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Kurzwellenfreunde-Android/0.1")
+                setRequestProperty("Accept", "application/zip,application/octet-stream,*/*")
+            }
+            val status = connection.responseCode
+            if (status !in 200..299) return null to "HTTP $status"
+            var bestText: String? = null
+            var bestCount = 0
+            ZipInputStream(connection.inputStream).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (!entry.isDirectory && entry.name.endsWith(".txt", true)) {
+                        val bytes = zip.readBytes()
+                        if (bytes.isNotEmpty()) {
+                            val candidate = String(bytes, Charsets.ISO_8859_1)
+                            val parsed = AokiScheduleParser.parse(candidate)
+                            if (parsed.entries.size > bestCount) {
+                                bestCount = parsed.entries.size
+                                bestText = candidate
+                            }
+                        }
+                    }
+                    zip.closeEntry()
+                }
+            }
+            if (bestText == null) null to "ZIP enthält keine erkennbare AOKI-Sendetabelle."
+            else bestText to "HTTP $status · $bestCount AOKI-Sendungen erkannt"
+        } catch (error: Exception) {
+            null to "${error.javaClass.simpleName}: ${error.message ?: "keine Details"}"
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    internal fun cachedAokiEntries(context: Context): List<SenderScheduleEntry> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(AOKI_PREF_KEY, null)
+        return if (raw.isNullOrBlank()) emptyList() else AokiScheduleParser.parse(raw).entries
     }
 
     internal fun hfccDownloadStatus(context: Context): String {
