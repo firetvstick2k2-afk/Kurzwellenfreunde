@@ -1,9 +1,13 @@
 package de.kurzwellenfreunde.app
 
 import android.os.Bundle
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,6 +50,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -438,6 +444,53 @@ private fun SenderSearchScreen(offlineMode: Boolean) {
 @Composable
 private fun LiveOnAirScreen() {
     val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences("kurzwellenfreunde_settings", Context.MODE_PRIVATE)
+    }
+    var showLocationExplanation by rememberSaveable {
+        mutableStateOf(!prefs.getBoolean("location_explanation_shown", false))
+    }
+    var locationLabel by rememberSaveable {
+        mutableStateOf(
+            when (prefs.getString("location_type", "")) {
+                "locator", "gps" -> "Manueller/gespeicherter QTH: ${prefs.getString("location_value", "")}"
+                "postal" -> "Manuelle Postleitzahl: ${prefs.getString("location_value", "")}"
+                else -> "Noch kein Standort hinterlegt"
+            }
+        )
+    }
+    var locationMessage by rememberSaveable { mutableStateOf("Standort wird beim Öffnen geprüft.") }
+
+    fun refreshGpsLocation() {
+        readCurrentLocation(context) { location ->
+            if (location == null) {
+                locationMessage = "Kein aktueller Standort-Fix. Der gespeicherte Locator oder die PLZ bleibt als Alternative erhalten."
+            } else {
+                val grid = Maidenhead.fromCoordinates(location.latitude, location.longitude)
+                prefs.edit().putString("live_gps_locator", grid).apply()
+                locationLabel = "Aktueller GPS-QTH: $grid"
+                locationMessage = "Standort einmalig aktualisiert. Keine Hintergrund-Ortung."
+            }
+        }
+    }
+
+    val liveGpsPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        prefs.edit().putBoolean("live_gps_auto_enabled", granted).apply()
+        if (granted) {
+            refreshGpsLocation()
+        } else {
+            locationMessage = "GPS nicht freigegeben. Du kannst weiterhin einen Maidenhead-Locator oder eine PLZ verwenden."
+            locationLabel = when (prefs.getString("location_type", "")) {
+                "locator", "gps" -> "Gespeicherter QTH: ${prefs.getString("location_value", "")}"
+                "postal" -> "Manuelle Postleitzahl: ${prefs.getString("location_value", "")}"
+                else -> "Noch kein manueller Standort hinterlegt"
+            }
+        }
+    }
     var loading by remember { mutableStateOf(false) }
     var lastUpdate by rememberSaveable { mutableStateOf("Wird beim Öffnen geladen") }
     var scheduledCount by remember { mutableStateOf<Int?>(null) }
@@ -461,10 +514,56 @@ private fun LiveOnAirScreen() {
     }
 
     LaunchedEffect(Unit) {
+        if (prefs.getBoolean("location_explanation_shown", false) &&
+            prefs.getBoolean("live_gps_auto_enabled", false)
+        ) {
+            val fineGranted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val coarseGranted = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (fineGranted || coarseGranted) refreshGpsLocation()
+        }
         while (true) {
             refreshSchedule()
             kotlinx.coroutines.delay(15 * 60 * 1000L)
         }
+    }
+
+    if (showLocationExplanation) {
+        AlertDialog(
+            onDismissRequest = {
+                showLocationExplanation = false
+                prefs.edit().putBoolean("location_explanation_shown", true).putBoolean("live_gps_auto_enabled", false).apply()
+            },
+            title = { Text("Standort für LIVE ON AIR") },
+            text = {
+                Text(
+                    "Kurzwellenfreunde kann deinen GPS-Standort verwenden, um deinen Maidenhead-QTH zu bestimmen und die Empfangsprognose für deinen Standort vorzubereiten. Die Abfrage erfolgt nur beim Öffnen von LIVE ON AIR. Es gibt keine heimliche Hintergrund-Ortung. Du kannst GPS ablehnen und stattdessen einen Maidenhead-Locator oder eine PLZ verwenden. Die Android-Berechtigung kannst du jederzeit in den Systemeinstellungen ändern."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLocationExplanation = false
+                    prefs.edit().putBoolean("location_explanation_shown", true).apply()
+                    val fineGranted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    val coarseGranted = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    if (fineGranted || coarseGranted) {
+                        prefs.edit().putBoolean("live_gps_auto_enabled", true).apply()
+                        refreshGpsLocation()
+                    } else {
+                        liveGpsPermission.launch(arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        ))
+                    }
+                }) { Text("GPS erlauben") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showLocationExplanation = false
+                    prefs.edit().putBoolean("location_explanation_shown", true).putBoolean("live_gps_auto_enabled", false).apply()
+                    locationMessage = "GPS abgelehnt. Manueller Locator oder PLZ kann verwendet werden."
+                }) { Text("Ohne GPS fortfahren") }
+            }
+        )
     }
 
     Column(
@@ -483,6 +582,15 @@ private fun LiveOnAirScreen() {
                 Text("LIVE ON AIR", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 Text("Sendungen zur aktuellen UTC-Zeit · automatische Prüfung alle 15 Minuten",
                     color = Color(0xFFD4E9FF), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(locationLabel, fontWeight = FontWeight.Bold)
+                Text(locationMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!prefs.getBoolean("live_gps_auto_enabled", false)) {
+                    Text("GPS-Automatik ist ausgeschaltet. Standortoptionen findest du unter Mehr → Standort.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
