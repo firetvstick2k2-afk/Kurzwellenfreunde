@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +54,7 @@ internal fun LocationSettingsScreen() {
         )
     }
     var message by rememberSaveable { mutableStateOf("Wähle Locator, PLZ oder GPS. Jede neue Auswahl ersetzt den bisherigen aktiven Standort.") }
+    var autoGpsEnabled by rememberSaveable { mutableStateOf(prefs.getBoolean("live_gps_auto_enabled", false)) }
 
     fun saveLocator(value: String, lat: Double, lon: Double, label: String) {
         prefs.edit()
@@ -92,6 +94,20 @@ internal fun LocationSettingsScreen() {
             }
         } else {
             message = "Standortfreigabe wurde nicht erteilt. Du kannst weiterhin Locator oder PLZ verwenden."
+        }
+    }
+
+    val autoGpsPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        autoGpsEnabled = granted
+        prefs.edit().putBoolean("live_gps_auto_enabled", granted).apply()
+        message = if (granted) {
+            "GPS-Automatik aktiviert. Beim Öffnen von LIVE ON AIR wird der Standort einmalig aktualisiert."
+        } else {
+            "GPS-Freigabe nicht erteilt. LIVE ON AIR verwendet deinen manuellen Standort, soweit verfügbar."
         }
     }
 
@@ -170,6 +186,31 @@ internal fun LocationSettingsScreen() {
 
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("LIVE ON AIR – automatische Standortabfrage", style = MaterialTheme.typography.titleMedium)
+                Text("Wenn aktiviert, fragt die App deinen Standort nur beim Öffnen von LIVE ON AIR einmalig ab. Es gibt keine Hintergrund-Ortung.")
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("GPS automatisch verwenden", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = autoGpsEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                autoGpsPermission.launch(arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                ))
+                            } else {
+                                autoGpsEnabled = false
+                                prefs.edit().putBoolean("live_gps_auto_enabled", false).apply()
+                                message = "GPS-Automatik ausgeschaltet. Dein manueller Locator oder deine PLZ bleiben verfügbar."
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("GPS-Standort", style = MaterialTheme.typography.titleMedium)
                 Text("Ermittelt deinen Standort einmalig nach deiner Freigabe. Es gibt keine dauerhafte Hintergrund-Ortung.")
                 Button(
@@ -190,7 +231,7 @@ internal fun LocationSettingsScreen() {
     }
 }
 
-private fun readCurrentLocation(context: Context, onResult: (Location?) -> Unit) {
+internal fun readCurrentLocation(context: Context, onResult: (Location?) -> Unit) {
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -215,7 +256,7 @@ private fun readCurrentLocation(context: Context, onResult: (Location?) -> Unit)
     }
 }
 
-private object Maidenhead {
+internal object Maidenhead {
     fun fromCoordinates(latitude: Double, longitude: Double): String {
         val lon = (longitude + 180.0).coerceIn(0.0, 359.999999)
         val lat = (latitude + 90.0).coerceIn(0.0, 179.999999)
