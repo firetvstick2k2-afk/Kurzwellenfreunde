@@ -41,7 +41,7 @@ internal object AokiScheduleParser {
             SenderScheduleEntry(
                 frequencyKHz = frequency,
                 timeUtc = time,
-                days = field(line, 48, 56),
+                days = normalizeAokiDays(field(line, 48, 56)),
                 country = field(line, 109, 113),
                 station = station,
                 language = field(line, 56, 77),
@@ -57,6 +57,11 @@ internal object AokiScheduleParser {
         }
         return ParseReport(entries, title, ignored)
     }
+
+    // AOKI defines day 1 as Sunday; the app's shared scheduler uses ISO 1=Monday.
+    private fun normalizeAokiDays(raw: String): String = raw.mapNotNull { day ->
+        when (day) { '1' -> '7'; '2' -> '1'; '3' -> '2'; '4' -> '3'; '5' -> '4'; '6' -> '5'; '7' -> '6'; else -> null }
+    }.joinToString("")
 
     private fun field(line: String, start: Int, end: Int): String =
         line.substring(start.coerceAtMost(line.length), end.coerceAtMost(line.length)).trim()
