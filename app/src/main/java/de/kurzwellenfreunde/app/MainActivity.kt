@@ -501,6 +501,8 @@ private fun LiveOnAirScreen() {
     var loading by remember { mutableStateOf(false) }
     var lastUpdate by rememberSaveable { mutableStateOf("Wird beim Öffnen geladen") }
     var scheduledCount by remember { mutableStateOf<Int?>(null) }
+    var liveEntries by remember { mutableStateOf<List<SenderScheduleEntry>>(emptyList()) }
+    var sourceLabel by rememberSaveable { mutableStateOf("Sendeplandaten werden geladen") }
     var status by rememberSaveable { mutableStateOf("Prüfe aktuelle Sendezeiten und verfügbare Ausbreitungsdaten …") }
 
     suspend fun refreshSchedule() {
@@ -508,9 +510,11 @@ private fun LiveOnAirScreen() {
         loading = true
         try {
             val result = SenderScheduleRepository.search(context, "", false)
+            liveEntries = result.entries
             scheduledCount = result.entries.size
+            sourceLabel = result.source
             status = if (result.entries.isEmpty()) result.message else
-                "Es sind ${result.entries.size} Sendungen laut Sendeplan aktiv. Eine belastbare Empfangsprognose für deinen Standort ist derzeit noch nicht verfügbar."
+                "${result.entries.size} Sendungen sind laut Sendeplan aktuell aktiv. Die Empfangsprognose für deinen Standort ist noch nicht verfügbar."
             lastUpdate = java.time.LocalTime.now(java.time.ZoneId.systemDefault())
                 .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
         } catch (error: Exception) {
@@ -603,7 +607,7 @@ private fun LiveOnAirScreen() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Empfangbare Sender", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text("Aktuell laut Sendeplan", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text("Letzte Prüfung: $lastUpdate", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -613,13 +617,50 @@ private fun LiveOnAirScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (loading) CircularProgressIndicator()
-                Text(if (scheduledCount == null) "Sendeplan wird geprüft" else "Empfangsprognose noch in Vorbereitung",
+                Text(if (scheduledCount == null) "Sendeplan wird geprüft" else "Geplante Sendungen jetzt",
                     fontWeight = FontWeight.Bold)
                 Text(status)
+                Text("Quelle: $sourceLabel", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    "Ein Sendeplaneintrag bestätigt weder eine tatsächliche Ausstrahlung noch den Empfang an deinem Standort. Sender werden hier erst als „Gut“ oder „Sehr gut“ angezeigt, wenn Standort-, Senderstandort- und Ausbreitungsdaten eine nachvollziehbare Bewertung erlauben.",
+                    "Dies sind Sendeplan-Treffer, keine bestätigten Live-Signale. Eine Bewertung als „Gut“ oder „Sehr gut“ erscheint erst, wenn Senderstandort und Ausbreitungsdaten zuverlässig vorliegen.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+        liveEntries.forEach { entry ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(entry.station.ifBlank { "Unbekannter Sender" },
+                            fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                            modifier = Modifier.weight(1f))
+                        Text(String.format(java.util.Locale.US, "%.1f kHz", entry.frequencyKHz),
+                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                    Text("UTC: ${entry.timeUtc}" +
+                        (if (entry.days.isNotBlank()) " · Tage: ${entry.days}" else ""),
+                        style = MaterialTheme.typography.bodySmall)
+                    val details = listOf(
+                        entry.country.takeIf { it.isNotBlank() }?.let { "Land: $it" },
+                        entry.language.takeIf { it.isNotBlank() }?.let { "Sprache: $it" },
+                        entry.target.takeIf { it.isNotBlank() }?.let { "Zielgebiet: $it" },
+                        entry.transmitter.takeIf { it.isNotBlank() }?.let { "Senderstandort: $it" }
+                    ).filterNotNull()
+                    if (details.isNotEmpty()) {
+                        Text(details.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("Empfang noch nicht bewertet", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
