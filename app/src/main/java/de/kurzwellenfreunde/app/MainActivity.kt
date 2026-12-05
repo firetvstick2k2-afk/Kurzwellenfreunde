@@ -729,10 +729,13 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
     var isDownloading by rememberSaveable { mutableStateOf(false) }
     var hfccDownloadStatus by rememberSaveable { mutableStateOf("") }
     var isHfccDownloading by rememberSaveable { mutableStateOf(false) }
+    var aokiDownloadStatus by rememberSaveable { mutableStateOf("") }
+    var isAokiDownloading by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val savedStatus = remember { SenderScheduleRepository.eiBiDownloadStatus(context) }
     val savedHfccStatus = remember { SenderScheduleRepository.hfccDownloadStatus(context) }
+    val savedAokiStatus = remember { SenderScheduleRepository.aokiDownloadStatus(context) }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -827,6 +830,37 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                     Icon(Icons.Filled.Refresh, contentDescription = null)
                     Spacer(Modifier.size(8.dp))
                     Text(if (isHfccDownloading) "HFCC-Download läuft …" else "HFCC-Sendeplan aktualisieren")
+                }
+                androidx.compose.material3.HorizontalDivider()
+                Text("AOKI-Sendeplan (B26)", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Vollständige AOKI-Senderliste mit Standortkoordinaten, Sprache, Leistung und Antennenrichtung.")
+                Text(
+                    if (aokiDownloadStatus.isNotBlank()) aokiDownloadStatus else savedAokiStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                OutlinedButton(
+                    enabled = !isAokiDownloading,
+                    onClick = {
+                        isAokiDownloading = true
+                        aokiDownloadStatus = "AOKI-B26-Daten werden heruntergeladen und geprüft …"
+                        scope.launch {
+                            try {
+                                val report = SenderScheduleRepository.refreshAoki(context)
+                                aokiDownloadStatus = report.message +
+                                    if (report.success) " ${report.entries} Einträge gespeichert." else ""
+                            } catch (error: Exception) {
+                                aokiDownloadStatus = "AOKI-Download fehlgeschlagen: ${error.message ?: "unbekannter Fehler"}"
+                            } finally {
+                                isAokiDownloading = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text(if (isAokiDownloading) "AOKI-Download läuft …" else "AOKI-Sendeplan herunterladen")
                 }
             }
         }
