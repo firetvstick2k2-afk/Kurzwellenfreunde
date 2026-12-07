@@ -413,15 +413,26 @@ internal object SenderScheduleRepository {
         }
         val start = parseUtcTime(range.substring(0, 4)) ?: return false
         val end = parseUtcTime(range.substring(5, 9)) ?: return false
-        val wrapsMidnight = !end.isAfter(start)
-        val timeMatches = if (wrapsMidnight) !now.isBefore(start) || now.isBefore(end) else !now.isBefore(start) && now.isBefore(end)
+        val fullDay = range.substring(0, 4) == "0000" && range.substring(5, 9) == "2400"
+        val wrapsMidnight = !end.isAfter(start) && !fullDay
+        val timeMatches = when {
+            fullDay -> true
+            wrapsMidnight -> !now.isBefore(start) || now.isBefore(end)
+            else -> !now.isBefore(start) && now.isBefore(end)
+        }
         if (!timeMatches) return false
 
         val dayText = entry.days.trim()
         if (dayText.isBlank() || dayText == "-") return true
-        val today = java.time.LocalDate.now(ZoneOffset.UTC).dayOfWeek
-        val dayNumber = today.value.toString()
-        val dayName = when (today) {
+
+        // For a broadcast continuing past midnight, the schedule day is the
+        // day on which its start time occurred, not the current UTC day.
+        val scheduleDay = if (wrapsMidnight && now.isBefore(end)) {
+            java.time.LocalDate.now(ZoneOffset.UTC).minusDays(1).dayOfWeek
+        } else {
+            java.time.LocalDate.now(ZoneOffset.UTC).dayOfWeek
+        }
+        val dayName = when (scheduleDay) {
             java.time.DayOfWeek.MONDAY -> "Mo"
             java.time.DayOfWeek.TUESDAY -> "Di"
             java.time.DayOfWeek.WEDNESDAY -> "Mi"
@@ -430,25 +441,10 @@ internal object SenderScheduleRepository {
             java.time.DayOfWeek.SATURDAY -> "Sa"
             java.time.DayOfWeek.SUNDAY -> "So"
         }
+        val dayNumber = scheduleDay.value.toString()
         val numericDays = dayText.filter { it in '1'..'7' }.toSet()
-        val dayMatches = dayNumber.first() in numericDays ||
+        return dayNumber.first() in numericDays ||
             dayText.split(',', ' ', ';', '-').any { it.equals(dayName, true) }
-        if (dayMatches) return true
-        if (wrapsMidnight && now.isBefore(end)) {
-            val yesterday = today.minus(1).value.toString()
-            val yesterdayName = when (today.minus(1)) {
-                java.time.DayOfWeek.MONDAY -> "Mo"
-                java.time.DayOfWeek.TUESDAY -> "Di"
-                java.time.DayOfWeek.WEDNESDAY -> "Mi"
-                java.time.DayOfWeek.THURSDAY -> "Do"
-                java.time.DayOfWeek.FRIDAY -> "Fr"
-                java.time.DayOfWeek.SATURDAY -> "Sa"
-                java.time.DayOfWeek.SUNDAY -> "So"
-            }
-            return yesterday.first() in numericDays ||
-                dayText.split(',', ' ', ';', '-').any { it.equals(yesterdayName, true) }
-        }
-        return false
     }
 
     private fun currentSeasonCode(): String {
