@@ -504,12 +504,14 @@ private fun LiveOnAirScreen() {
     var liveEntries by remember { mutableStateOf<List<SenderScheduleEntry>>(emptyList()) }
     var sourceLabel by rememberSaveable { mutableStateOf("Sendeplandaten werden geladen") }
     var status by rememberSaveable { mutableStateOf("Prüfe aktuelle Sendezeiten und verfügbare Ausbreitungsdaten …") }
+    var spaceWeather by remember { mutableStateOf<SpaceWeatherSnapshot?>(null) }
 
     suspend fun refreshSchedule() {
         if (loading) return
         loading = true
         try {
             val result = SenderScheduleRepository.search(context, "", false)
+            spaceWeather = SpaceWeatherRepository.refresh()
             liveEntries = result.entries
             scheduledCount = result.entries.size
             sourceLabel = result.source
@@ -626,6 +628,33 @@ private fun LiveOnAirScreen() {
                     "Dies sind Sendeplan-Treffer, keine bestätigten Live-Signale. Eine Bewertung als „Gut“ oder „Sehr gut“ erscheint erst, wenn Senderstandort und Ausbreitungsdaten zuverlässig vorliegen.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+        spaceWeather?.let { weather ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Weltraumwetter · NOAA SWPC", fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Solarflux (10,7 cm)", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(weather.solarFlux?.toString() ?: "—", fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Planetarer Kp-Index", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(weather.kp?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "—",
+                                fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Text(weather.message, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Globale Indizes – keine individuelle Empfangs- oder Senderprognose.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         liveEntries.forEach { entry ->
