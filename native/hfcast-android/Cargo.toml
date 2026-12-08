@@ -9,5 +9,7 @@ name = "hfcast_android"
 crate-type = ["cdylib"]
 
 [dependencies]
-hfcast = "2.14.0"
+# Use the source checkout, not the crates.io package: the latter deliberately
+# excludes the coefficient files required for an on-device prediction.
+hfcast = { git = "https://github.com/jonathanmcsweet/hfcast-engine", rev = "bf34e8f9f375e190ed43fcac19f25d800992e0e6", features = ["embedded-coefficients"] }
 jni = "0.21"
