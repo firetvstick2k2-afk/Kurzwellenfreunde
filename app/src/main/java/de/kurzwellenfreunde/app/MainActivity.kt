@@ -772,6 +772,32 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
     ) {
         Text("Mehr", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("Einstellungen und weitere Funkwerkzeuge.")
+        var hfcastStatus by rememberSaveable { mutableStateOf("Native HFcast wird geprüft …") }
+        LaunchedEffect(Unit) {
+            hfcastStatus = if (!NativePropagationEngine.isAvailable) {
+                "Nicht verfügbar – die App läuft ohne HFcast weiter."
+            } else {
+                NativePropagationEngine.engineVersion()?.let { "Geladen · $it" }
+                    ?: "Bibliothek geladen, Versionsabfrage fehlgeschlagen."
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("HFcast · Native Engine", fontWeight = FontWeight.Bold)
+                Text(
+                    hfcastStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    "Integrationstest für ARM64. Noch keine Empfangsprognose aktiv.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
