@@ -1,4 +1,4 @@
-use jni::objects::JClass;
+use jni::objects::JObject;
 use jni::sys::jstring;
 use jni::JNIEnv;
 
@@ -7,7 +7,7 @@ use jni::JNIEnv;
 #[no_mangle]
 pub extern "system" fn Java_de_kurzwellenfreunde_app_NativePropagationEngine_nativeEngineVersion(
     mut env: JNIEnv,
-    _class: JClass,
+    _this: JObject,
 ) -> jstring {
     let version = format!("HFcast {}", env!("CARGO_PKG_VERSION"));
     env.new_string(version)
