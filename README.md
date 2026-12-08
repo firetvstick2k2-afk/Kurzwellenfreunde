@@ -26,3 +26,8 @@ Aktive Entwicklung auf dem Branch development. main bleibt unangetastet, bis ein
 
 ## Datenquellen
 Für Sender- und Sendeplandaten werden geeignete Quellen wie EiBi, AOKI und HFCC geprüft. Vor einer Integration werden Lizenz, Nutzungsbedingungen und Aktualisierungswege geklärt. Kein unerlaubtes automatisiertes Auslesen fremder Webseiten.
+
+## Native HFcast-Integrationstest
+
+Die ARM64-Native-Library wird im Android-CI-Build mitgebaut und paketiert. Unter **Mehr → HFcast · Native Engine** kann geprüft werden, ob die Bibliothek geladen wurde und ob die Engine-Version über JNI abgefragt werden kann. Dieser Diagnosepunkt bestätigt ausschließlich das Laden der nativen Brücke; er aktiviert noch keine Empfangs- oder Ausbreitungsprognose.
+
