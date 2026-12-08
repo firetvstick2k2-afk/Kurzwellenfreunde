@@ -39,10 +39,11 @@ jobs:
       - name: Test native HFcast bridge
         run: cargo test --manifest-path native/hfcast-android/Cargo.toml
       - name: Build HFcast native library
+        working-directory: native/hfcast-android
         run: |
-          cargo ndk -t arm64-v8a build --release --manifest-path native/hfcast-android/Cargo.toml
-          mkdir -p app/src/main/jniLibs/arm64-v8a
-          cp native/hfcast-android/target/aarch64-linux-android/release/libhfcast_android.so app/src/main/jniLibs/arm64-v8a/
+          cargo ndk -t arm64-v8a build --release
+          mkdir -p ../../app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libhfcast_android.so ../../app/src/main/jniLibs/arm64-v8a/
       - name: Build named debug APK
         run: gradle --no-daemon packageNamedDebugApk
       - name: Publish APK as direct release download
