@@ -77,6 +77,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import org.json.JSONObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -773,6 +774,7 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
         Text("Mehr", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("Einstellungen und weitere Funkwerkzeuge.")
         var hfcastStatus by rememberSaveable { mutableStateOf("Native HFcast wird geprüft …") }
+        var hfcastProbeStatus by rememberSaveable { mutableStateOf("JNI-Aufruf noch nicht getestet.") }
         LaunchedEffect(Unit) {
             hfcastStatus = if (!NativePropagationEngine.isAvailable) {
                 "Nicht verfügbar – die App läuft ohne HFcast weiter."
@@ -796,6 +798,23 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                     "Integrationstest für ARM64. Noch keine Empfangsprognose aktiv.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                Text(
+                    hfcastProbeStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    enabled = NativePropagationEngine.isAvailable,
+                    onClick = {
+                        hfcastProbeStatus = NativePropagationEngine.predict(JSONObject())?.let { result ->
+                            if (result.has("error")) "JNI-Rundlauf erfolgreich · HFcast-Fehlerantwort: ${result.optString("error")}"
+                            else "JNI-Rundlauf erfolgreich · HFcast hat geantwortet."
+                        } ?: "JNI-Aufruf fehlgeschlagen oder native Bibliothek nicht verfügbar."
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Native JNI-Verbindung testen")
+                }
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
