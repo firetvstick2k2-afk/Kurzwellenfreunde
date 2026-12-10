@@ -77,6 +77,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -795,7 +796,7 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    "Integrationstest für ARM64. Noch keine Empfangsprognose aktiv.",
+                    "Deterministischer Schnittstellentest mit zwei Kurzwellenfrequenzen. Die Testdaten sind keine persönliche Empfangsprognose.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
@@ -806,14 +807,42 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                 OutlinedButton(
                     enabled = NativePropagationEngine.isAvailable,
                     onClick = {
-                        hfcastProbeStatus = NativePropagationEngine.predict(JSONObject())?.let { result ->
-                            if (result.has("error")) "JNI-Rundlauf erfolgreich · HFcast-Fehlerantwort: ${result.optString("error")}"
-                            else "JNI-Rundlauf erfolgreich · HFcast hat geantwortet."
+                        val utc = java.util.Calendar.getInstance(
+                            java.util.TimeZone.getTimeZone("UTC")
+                        )
+                        val request = JSONObject()
+                            .put("itshfbc", "<embedded>")
+                            .put("fromLabel", "London · HFcast-Test")
+                            .put("fromLat", 51.5074)
+                            .put("fromLon", -0.1278)
+                            .put("toLabel", "New York · HFcast-Test")
+                            .put("toLat", 40.7128)
+                            .put("toLon", -74.0060)
+                            .put("year", utc.get(java.util.Calendar.YEAR))
+                            .put("month", utc.get(java.util.Calendar.MONTH) + 1)
+                            .put("ssn", 100.0)
+                            .put("watts", 100.0)
+                            .put("bands", JSONArray().put(7.1).put(14.2))
+                            .put("requiredSnrDb", 10.0)
+                            .put("noiseDbw", -150.0)
+
+                        hfcastProbeStatus = NativePropagationEngine.predict(request)?.let { result ->
+                            when {
+                                result.has("error") ->
+                                    "JNI-Rundlauf erfolgreich · HFcast-Eingabefehler: ${result.optString("error")}"
+                                result.optJSONArray("cells") == null ||
+                                    result.optJSONArray("mufByHour")?.length() != 24 ->
+                                    "JNI-Rundlauf erfolgreich · Antwort unvollständig: Prognosedaten fehlen."
+                                else -> {
+                                    val cells = result.optJSONArray("cells")!!.length()
+                                    "HFcast-Testprognose erfolgreich · $cells Frequenz-/Stundenwerte · 24 MUF-Stunden."
+                                }
+                            }
                         } ?: "JNI-Aufruf fehlgeschlagen oder native Bibliothek nicht verfügbar."
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Native JNI-Verbindung testen")
+                    Text("HFcast-Testprognose berechnen")
                 }
             }
         }
