@@ -32,21 +32,6 @@ The earlier empty-object probe omitted `bands`, which explains the visible
 HFcast response `field "bands" must be an array`. That response proved the
 JNI round trip but did not exercise a prediction.
 
-## Coefficient data and distribution gate
-
-The current `native/hfcast-android/Cargo.toml` explicitly enables the upstream
-`embedded-coefficients` feature. This compiles the upstream coefficient files
-into the native library. The upstream repository's NOTICE distinguishes the
-Apache-2.0 software from coefficient datasets originating in CCIR Reports 322
-and 340, and its embedded-data notes describe redistribution as unresolved
-for those files.
-
-Consequently, a successful local/device test does not establish that an APK
-containing these coefficient files may be redistributed. Before publishing or
-sharing such an APK, the coefficient-data distribution route and applicable
-permissions must be reviewed and documented. Do not treat the software
-licence alone as permission to redistribute the embedded datasets.
-
 ## Attribution
 
 HFcast Engine 2.14.0 is Apache-2.0 software by Jonathan McSweet:
