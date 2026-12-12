@@ -507,6 +507,8 @@ private fun LiveOnAirScreen() {
     var sourceLabel by rememberSaveable { mutableStateOf("Sendeplandaten werden geladen") }
     var status by rememberSaveable { mutableStateOf("Prüfe aktuelle Sendezeiten und verfügbare Ausbreitungsdaten …") }
     var spaceWeather by remember { mutableStateOf<SpaceWeatherSnapshot?>(null) }
+    var hfcastForecasts by remember { mutableStateOf<List<HfcastPathForecast>>(emptyList()) }
+    var hfcastForecastStatus by rememberSaveable { mutableStateOf("Persönliche HFcast-Prognose wird vorbereitet.") }
 
     suspend fun refreshSchedule() {
         if (loading) return
@@ -515,6 +517,15 @@ private fun LiveOnAirScreen() {
             val result = SenderScheduleRepository.search(context, "", false)
             spaceWeather = SpaceWeatherRepository.refresh()
             liveEntries = result.entries
+            val receiverLatitude = prefs.getString("location_latitude", null)?.toDoubleOrNull()
+            val receiverLongitude = prefs.getString("location_longitude", null)?.toDoubleOrNull()
+            val forecast = HfcastForecastRepository.predictActiveEntries(
+                result.entries,
+                receiverLatitude,
+                receiverLongitude
+            )
+            hfcastForecasts = forecast.forecasts
+            hfcastForecastStatus = forecast.message
             scheduledCount = result.entries.size
             sourceLabel = result.source
             status = if (result.entries.isEmpty()) result.message else
@@ -657,6 +668,46 @@ private fun LiveOnAirScreen() {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Persönliche HFcast-Prognose · Truecast", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(
+                    hfcastForecastStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                hfcastForecasts.forEach { forecast ->
+                    androidx.compose.material3.HorizontalDivider()
+                    val currentHour = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).hour
+                    val current = forecast.valueAt(currentHour)
+                    Text(
+                        "${forecast.entry.station} · ${String.format(java.util.Locale.US, "%.1f", forecast.entry.frequencyKHz)} kHz",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        current?.let {
+                            "Jetzt (${currentHour.toString().padStart(2, '0')}:00 UTC): " +
+                                "${String.format(java.util.Locale.US, "%.0f", it.reliability * 100.0)} % Zuverlässigkeit · " +
+                                "${String.format(java.util.Locale.US, "%.1f", it.snrDb)} dB SNR"
+                        } ?: "Für die aktuelle UTC-Stunde liegt kein gültiger Modellwert vor.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        forecast.hourlyValues.joinToString("   ") {
+                            "${it.hourUtc.toString().padStart(2, '0')}h " +
+                                "${String.format(java.util.Locale.US, "%.0f", it.reliability * 100.0)}%"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    "Modellwerte, keine bestätigten Live-Signale. Berechnet mit AOKI-Senderkoordinaten und -Leistung sowie deinem gespeicherten QTH. Vorläufige Standardannahmen: 10 dB erforderliches SNR und −150 dBW Rauschpegel. Noch keine Einstufung „Gut“ oder „Sehr gut“.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         liveEntries.forEach { entry ->
