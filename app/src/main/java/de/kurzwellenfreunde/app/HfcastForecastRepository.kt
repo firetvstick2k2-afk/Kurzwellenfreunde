@@ -32,8 +32,6 @@ internal data class HfcastForecastBatch(
  * Missing source data is never replaced with guessed transmitter details.
  */
 internal object HfcastForecastRepository {
-    private const val MAX_PATHS_PER_REFRESH = 5
-
     // Explicit baseline assumptions until receiver noise/SNR settings are configurable.
     private const val REQUIRED_SNR_DB = 10.0
     private const val NOISE_DBW = -150.0
@@ -66,7 +64,6 @@ internal object HfcastForecastRepository {
             .filter { it.powerKw != null && it.powerKw > 0 }
             .filter { it.frequencyKHz in 2000.0..30000.0 }
             .distinctBy { "${it.station}|${it.transmitter}|${it.frequencyKHz}|${it.timeUtc}" }
-            .take(MAX_PATHS_PER_REFRESH)
             .toList()
 
         if (eligible.isEmpty()) {
@@ -105,15 +102,23 @@ internal object HfcastForecastRepository {
             if (parsed == null) rejected++ else forecasts += parsed
         }
 
+        val currentHourUtc = now.hour
+        val topForecasts = forecasts
+            .sortedWith(
+                compareByDescending<HfcastPathForecast> { it.valueAt(currentHourUtc)?.reliability ?: -1.0 }
+                    .thenByDescending { it.valueAt(currentHourUtc)?.snrDb ?: Double.NEGATIVE_INFINITY }
+            )
+            .take(5)
+
         val message = when {
-            forecasts.isNotEmpty() ->
-                "${forecasts.size} echte Truecast-Pfadprognose(n) berechnet. " +
-                    "Pro Aktualisierung werden maximal fünf geeignete Senderpfade geprüft." 
+            topForecasts.isNotEmpty() ->
+                "Die fünf besten Truecast-Pfade für ${currentHourUtc.toString().padStart(2, '0')}:00 UTC " +
+                    "aus ${eligible.size} geeigneten AOKI-Sendungen ausgewählt. Sortiert nach Zuverlässigkeit, danach SNR."
             else ->
                 "HFcast konnte für die ausgewählten AOKI-Sendungen keine Prognose liefern. " +
                     "Es wurden keine Empfangswerte geschätzt."
         }
-        HfcastForecastBatch(forecasts, message + if (rejected > 0) " ($rejected ohne gültige Modellantwort.)" else "")
+        HfcastForecastBatch(topForecasts, message + if (rejected > 0) " ($rejected ohne gültige Modellantwort.)" else "")
     }
 
     private fun parseForecast(
