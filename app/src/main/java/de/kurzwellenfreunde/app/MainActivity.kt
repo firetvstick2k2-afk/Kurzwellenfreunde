@@ -529,7 +529,7 @@ private fun LiveOnAirScreen() {
             scheduledCount = result.entries.size
             sourceLabel = result.source
             status = if (result.entries.isEmpty()) result.message else
-                "${result.entries.size} Sendungen sind laut Sendeplan aktuell aktiv. Die Empfangsprognose für deinen Standort ist noch nicht verfügbar."
+                "${result.entries.size} Sendungen sind laut Sendeplan aktuell aktiv. Die persönliche HFcast-Prognose wird separat darunter angezeigt; Sendeplan-Treffer sind keine bestätigten Live-Signale."
             lastUpdate = java.time.LocalTime.now(java.time.ZoneId.systemDefault())
                 .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
         } catch (error: Exception) {
