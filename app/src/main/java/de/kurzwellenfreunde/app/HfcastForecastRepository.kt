@@ -6,7 +6,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
-import java.util.Locale
 
 internal data class HfcastHourlyValue(
     val hourUtc: Int,
@@ -109,7 +108,7 @@ internal object HfcastForecastRepository {
         val message = when {
             forecasts.isNotEmpty() ->
                 "${forecasts.size} echte Truecast-Pfadprognose(n) berechnet. " +
-                    "Weitere geeignete Sender werden bei der nächsten Aktualisierung berücksichtigt."
+                    "Pro Aktualisierung werden maximal fünf geeignete Senderpfade geprüft." 
             else ->
                 "HFcast konnte für die ausgewählten AOKI-Sendungen keine Prognose liefern. " +
                     "Es wurden keine Empfangswerte geschätzt."
