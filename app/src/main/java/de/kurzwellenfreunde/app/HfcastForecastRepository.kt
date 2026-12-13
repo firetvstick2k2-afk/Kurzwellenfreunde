@@ -64,7 +64,7 @@ internal object HfcastForecastRepository {
             .filter { it.source.equals("AOKI", ignoreCase = true) }
             .filter { it.latitude != null && it.longitude != null }
             .filter { it.powerKw != null && it.powerKw > 0 }
-            .filter { it.frequencyKHz in 100.0..30000.0 }
+            .filter { it.frequencyKHz in 2000.0..30000.0 }
             .distinctBy { "${it.station}|${it.transmitter}|${it.frequencyKHz}|${it.timeUtc}" }
             .take(MAX_PATHS_PER_REFRESH)
             .toList()
