@@ -218,7 +218,7 @@ internal object SenderScheduleRepository {
         else "Letzter Download: $timestamp · Saison $season · $count Einträge"
     }
 
-    suspend fun search(context: Context, query: String, offlineOnly: Boolean, bandMeters: String = "Alle", languageFilter: String = ""): SenderSearchResult =
+    suspend fun search(context: Context, query: String, offlineOnly: Boolean, bandMeters: String = "Alle", languageFilter: String = "", limitResults: Boolean = true): SenderSearchResult =
         withContext(Dispatchers.IO) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val season = currentSeasonCode()
@@ -284,7 +284,9 @@ internal object SenderScheduleRepository {
                         entry.language.contains(normalized, true) || entry.target.contains(normalized, true) ||
                         entry.transmitter.contains(normalized, true) || entry.remarks.contains(normalized, true)
                 }
-                .sortedBy { it.frequencyKHz }.take(250).toList()
+                .sortedBy { it.frequencyKHz }
+                .let { sorted -> if (limitResults) sorted.take(250) else sorted }
+                .toList()
             SenderSearchResult(matches,
                 if (matches.isEmpty()) {
                     if (onAirNow) "Laut $sourceMessage ist gerade keine Sendung in dieser Auswahl geplant." else "Keine passenden Sendungen gefunden."

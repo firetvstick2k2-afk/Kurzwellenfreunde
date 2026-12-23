@@ -514,26 +514,38 @@ private fun LiveOnAirScreen() {
         if (loading) return
         loading = true
         try {
-            val result = SenderScheduleRepository.search(context, "", false)
+            // The complete active schedule drives the forecast; only the UI is limited.
+            val result = SenderScheduleRepository.search(context, "", false, limitResults = false)
+            liveEntries = result.entries.take(250)
+            scheduledCount = result.entries.size
+            sourceLabel = result.source
+            status = if (result.entries.isEmpty()) result.message else
+                "${result.entries.size} Sendungen sind laut Sendeplan aktuell aktiv. " +
+                    "Die persönliche HFcast-Prognose wird separat darunter angezeigt; Sendeplan-Treffer sind keine bestätigten Live-Signale."
             spaceWeather = SpaceWeatherRepository.refresh()
-            liveEntries = result.entries
+            hfcastForecasts = emptyList()
+            hfcastForecastStatus = "Persönliche HFcast-Prognose wird berechnet …"
             val receiverLatitude = prefs.getString("location_latitude", null)?.toDoubleOrNull()
             val receiverLongitude = prefs.getString("location_longitude", null)?.toDoubleOrNull()
             val forecast = HfcastForecastRepository.predictActiveEntries(
                 result.entries,
                 receiverLatitude,
-                receiverLongitude
+                receiverLongitude,
+                onProgress = { processed, total ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        hfcastForecastStatus = "Truecast berechnet die Empfangswege: $processed von $total. Bitte kurz warten …"
+                    }
+                }
             )
             hfcastForecasts = forecast.forecasts
             hfcastForecastStatus = forecast.message
-            scheduledCount = result.entries.size
-            sourceLabel = result.source
-            status = if (result.entries.isEmpty()) result.message else
-                "${result.entries.size} Sendungen sind laut Sendeplan aktuell aktiv. Die persönliche HFcast-Prognose wird separat darunter angezeigt; Sendeplan-Treffer sind keine bestätigten Live-Signale."
             lastUpdate = java.time.LocalTime.now(java.time.ZoneId.systemDefault())
                 .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             status = "Aktualisierung nicht möglich: ${error.message ?: "Verbindung prüfen"}"
+            hfcastForecastStatus = "Prognose konnte nicht aktualisiert werden."
         } finally {
             loading = false
         }
@@ -708,6 +720,14 @@ private fun LiveOnAirScreen() {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+        if (liveEntries.isNotEmpty()) {
+            Text("Sendeplan-Treffer · ${liveEntries.size} von ${scheduledCount ?: liveEntries.size}",
+                fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if ((scheduledCount ?: 0) > liveEntries.size) {
+                Text("Erste 250 nach Frequenz; alle passenden HF-Sender werden unabhängig davon für die Prognose geprüft.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         liveEntries.forEach { entry ->

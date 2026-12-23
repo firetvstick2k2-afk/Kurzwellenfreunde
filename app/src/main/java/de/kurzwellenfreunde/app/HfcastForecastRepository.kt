@@ -2,6 +2,8 @@ package de.kurzwellenfreunde.app
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZoneOffset
@@ -40,7 +42,8 @@ internal object HfcastForecastRepository {
         entries: List<SenderScheduleEntry>,
         receiverLatitude: Double?,
         receiverLongitude: Double?,
-        now: ZonedDateTime = ZonedDateTime.now(ZoneOffset.UTC)
+        now: ZonedDateTime = ZonedDateTime.now(ZoneOffset.UTC),
+        onProgress: suspend (Int, Int) -> Unit = { _, _ -> }
     ): HfcastForecastBatch = withContext(Dispatchers.Default) {
         if (receiverLatitude == null || receiverLongitude == null ||
             !receiverLatitude.isFinite() || !receiverLongitude.isFinite() ||
@@ -69,13 +72,16 @@ internal object HfcastForecastRepository {
         if (eligible.isEmpty()) {
             return@withContext HfcastForecastBatch(
                 emptyList(),
-                "Für die aktuell geplanten Sendungen liegen noch keine vollständigen AOKI-Senderkoordinaten und Leistungsangaben vor. AOKI B26 herunterladen bzw. aktualisieren."
+                "Keine geeignete aktive AOKI-Sendung im Modellbereich 2–30 MHz mit vollständigen Koordinaten und Leistung. AOKI B26 unter Mehr → Sendeplandaten prüfen bzw. aktualisieren."
             )
         }
 
         val forecasts = mutableListOf<HfcastPathForecast>()
         var rejected = 0
-        for (entry in eligible) {
+        val currentHourUtc = now.hour
+        onProgress(0, eligible.size)
+        for ((index, entry) in eligible.withIndex()) {
+            currentCoroutineContext().ensureActive()
             val txLat = entry.latitude ?: continue
             val txLon = entry.longitude ?: continue
             val watts = (entry.powerKw ?: 0) * 1000.0
@@ -99,20 +105,23 @@ internal object HfcastForecastRepository {
 
             val response = NativePropagationEngine.predict(request)
             val parsed = response?.let { parseForecast(it, entry) }
-            if (parsed == null) rejected++ else forecasts += parsed
+            if (parsed == null || parsed.valueAt(currentHourUtc) == null) rejected++ else forecasts += parsed
+            if ((index + 1) % 10 == 0 || index == eligible.lastIndex) {
+                onProgress(index + 1, eligible.size)
+            }
         }
-
-        val currentHourUtc = now.hour
         val topForecasts = forecasts
             .sortedWith(
                 compareByDescending<HfcastPathForecast> { it.valueAt(currentHourUtc)?.reliability ?: -1.0 }
                     .thenByDescending { it.valueAt(currentHourUtc)?.snrDb ?: Double.NEGATIVE_INFINITY }
             )
+            // Keep the strongest path per frequency, so the five choices are distinct.
+            .distinctBy { it.entry.frequencyKHz }
             .take(5)
 
         val message = when {
             topForecasts.isNotEmpty() ->
-                "Die fünf besten Truecast-Pfade für ${currentHourUtc.toString().padStart(2, '0')}:00 UTC " +
+                "${topForecasts.size} beste verschiedene Frequenzen für ${currentHourUtc.toString().padStart(2, '0')}:00 UTC " +
                     "aus ${eligible.size} geeigneten AOKI-Sendungen ausgewählt. Sortiert nach Zuverlässigkeit, danach SNR."
             else ->
                 "HFcast konnte für die ausgewählten AOKI-Sendungen keine Prognose liefern. " +

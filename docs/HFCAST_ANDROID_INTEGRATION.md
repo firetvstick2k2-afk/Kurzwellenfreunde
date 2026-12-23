@@ -46,3 +46,9 @@ endorsement by NTIA/ITS or the US Government.
 
 The first native CI target is arm64-v8a, matching modern Android phones.
 Additional ABIs can be added after the ARM64 smoke test is stable.
+
+## 2026-12-23: LIVE Top-5 correction after device test #94
+- [x] GPS QTH saved on device; no eligible AOKI paths reported despite cached AOKI B26 and HFCC. Root cause in source: search sorted by frequency and truncated to 250 *before* handing the result to Truecast. The display cap could exclude all HF rows.
+- [x] LIVE now requests the complete active schedule (normal search retains its existing 250 result cap). Only the displayed schedule cards are limited to 250, and the count labels describe the real total. Forecast uses every eligible active AOKI entry, 2–30 MHz, valid transmitter coordinates and power; no fabricated data.
+- [x] Rank by current UTC hour reliability, then SNR, with only distinct frequencies and valid current-hour results. Progress is displayed while computing and cancellation is checked between native calls. No changes to native engine, assumptions, source download format or package/signing.
+- [ ] Verify automated Android CI and device test on S22 with AOKI B26 and saved GPS QTH. Check at a time with >250 active schedules: higher HF frequencies must reach the forecast; no more than five distinct frequencies ordered by reliability/SNR, fewer only when insufficient valid model results. Real ATS Mini reception test still pending.
