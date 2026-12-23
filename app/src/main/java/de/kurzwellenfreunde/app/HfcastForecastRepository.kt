@@ -36,7 +36,12 @@ internal data class HfcastForecastBatch(
 internal object HfcastForecastRepository {
     // Explicit baseline assumptions until receiver noise/SNR settings are configurable.
     private const val REQUIRED_SNR_DB = 10.0
-    private const val NOISE_DBW = -150.0
+    // The pinned VOACAP engine uses noise-normalized SNR in 1 Hz (dB-Hz),
+    // not the SNR inside the receiver filter. Adopt an explicit 6 kHz AM baseline.
+    private const val RECEIVER_BANDWIDTH_HZ = 6000.0
+    private val bandwidthCorrectionDb = 10.0 * kotlin.math.log10(RECEIVER_BANDWIDTH_HZ)
+    // Positive magnitude below 1 W at 3 MHz; negative values are environment indices.
+    private const val NOISE_BELOW_ONE_WATT_DB = 150.0
 
     suspend fun predictActiveEntries(
         entries: List<SenderScheduleEntry>,
@@ -100,8 +105,8 @@ internal object HfcastForecastRepository {
                 .put("day", now.dayOfMonth)
                 .put("watts", watts)
                 .put("bands", JSONArray().put(frequencyMhz))
-                .put("requiredSnrDb", REQUIRED_SNR_DB)
-                .put("noiseDbw", NOISE_DBW)
+                .put("requiredSnrDb", REQUIRED_SNR_DB + bandwidthCorrectionDb)
+                .put("noiseDbw", NOISE_BELOW_ONE_WATT_DB)
 
             val response = NativePropagationEngine.predict(request)
             val parsed = response?.let { parseForecast(it, entry) }
@@ -146,7 +151,7 @@ internal object HfcastForecastRepository {
                 kotlin.math.abs(frequency - entry.frequencyKHz / 1000.0) > 0.001 ||
                 !reliability.isFinite() || !snr.isFinite()
             ) return@mapNotNull null
-            HfcastHourlyValue(hour, reliability.coerceIn(0.0, 1.0), snr)
+            HfcastHourlyValue(hour, reliability.coerceIn(0.0, 1.0), snr - bandwidthCorrectionDb)
         }.distinctBy { it.hourUtc }.sortedBy { it.hourUtc }
         if (hourly.isEmpty()) return null
         return HfcastPathForecast(entry, hourly)

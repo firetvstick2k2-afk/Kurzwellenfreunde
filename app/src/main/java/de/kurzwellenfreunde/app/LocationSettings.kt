@@ -41,7 +41,7 @@ internal fun LocationSettingsScreen() {
     val prefs = remember {
         context.getSharedPreferences(LOCATION_PREFS, Context.MODE_PRIVATE)
     }
-    var locator by rememberSaveable { mutableStateOf(prefs.getString("location_locator_input", "") ?: "") }
+    var locator by rememberSaveable { mutableStateOf(prefs.getString("location_locator_input", "").orEmpty().uppercase()) }
     var postalCode by rememberSaveable { mutableStateOf(prefs.getString("location_postal_input", "") ?: "") }
     var activeLabel by rememberSaveable {
         mutableStateOf(
@@ -142,6 +142,14 @@ internal fun LocationSettingsScreen() {
                         val coordinates = Maidenhead.toCoordinates(normalized)
                         if (coordinates == null) {
                             message = "Bitte einen gültigen 4- oder 6-stelligen Maidenhead Locator eingeben."
+                        } else if (prefs.getString("location_type", "") == "gps" &&
+                            prefs.getString("location_value", "").orEmpty().uppercase() == normalized &&
+                            prefs.getString("location_latitude", null)?.toDoubleOrNull()?.let { it in -90.0..90.0 } == true &&
+                            prefs.getString("location_longitude", null)?.toDoubleOrNull()?.let { it in -180.0..180.0 } == true
+                        ) {
+                            locator = normalized
+                            activeLabel = "GPS: $normalized"
+                            message = "GPS-Standort bereits gespeichert. Die genaueren GPS-Koordinaten bleiben erhalten."
                         } else {
                             saveLocator(normalized, coordinates.first, coordinates.second, "Maidenhead: $normalized")
                         }
@@ -271,8 +279,8 @@ internal object Maidenhead {
             append(('A'.code + fieldLat).toChar())
             append(squareLon)
             append(squareLat)
-            append(('a'.code + subLon).toChar())
-            append(('a'.code + subLat).toChar())
+            append(('A'.code + subLon).toChar())
+            append(('A'.code + subLat).toChar())
         }
     }
 

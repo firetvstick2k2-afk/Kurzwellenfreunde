@@ -81,6 +81,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -462,8 +464,13 @@ private fun LiveOnAirScreen() {
         )
     }
     var locationMessage by rememberSaveable { mutableStateOf("Standort wird beim Öffnen geprüft.") }
+    var gpsPending by remember { mutableStateOf(false) }
+    var locationRevision by remember { mutableStateOf(0) }
 
     fun refreshGpsLocation() {
+        if (gpsPending) return
+        gpsPending = true
+        locationMessage = "GPS-Standort wird einmalig ermittelt …"
         readCurrentLocation(context) { location ->
             if (location == null) {
                 locationMessage = "Kein aktueller Standort-Fix. Der gespeicherte Locator oder die PLZ bleibt als Alternative erhalten."
@@ -480,6 +487,9 @@ private fun LiveOnAirScreen() {
                 locationLabel = "Aktueller GPS-QTH: $grid"
                 locationMessage = "Standort einmalig aktualisiert und als aktiver QTH gespeichert. Keine Hintergrund-Ortung."
             }
+            // Publish the completed GPS fix (or failure) only after preferences are saved.
+            locationRevision += 1
+            gpsPending = false
         }
     }
 
@@ -559,9 +569,18 @@ private fun LiveOnAirScreen() {
             val coarseGranted = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
             if (fineGranted || coarseGranted) refreshGpsLocation()
         }
-        while (true) {
-            refreshSchedule()
-            kotlinx.coroutines.delay(15 * 60 * 1000L)
+        // A permission callback or late GPS fix restarts the personal forecast immediately.
+        // collectLatest cancels and joins the previous refresh instead of overlapping native work.
+        snapshotFlow { Pair(gpsPending, locationRevision) }.collectLatest { (pending, _) ->
+            if (pending) {
+                hfcastForecasts = emptyList()
+                hfcastForecastStatus = "Warte auf den GPS-Standort …"
+            } else {
+                while (true) {
+                    refreshSchedule()
+                    kotlinx.coroutines.delay(15 * 60 * 1000L)
+                }
+            }
         }
     }
 
@@ -702,7 +721,7 @@ private fun LiveOnAirScreen() {
                         current?.let {
                             "Jetzt (${currentHour.toString().padStart(2, '0')}:00 UTC): " +
                                 "${String.format(java.util.Locale.US, "%.0f", it.reliability * 100.0)} % Zuverlässigkeit · " +
-                                "${String.format(java.util.Locale.US, "%.1f", it.snrDb)} dB SNR"
+                                "${String.format(java.util.Locale.US, "%.1f", it.snrDb)} dB SNR (6 kHz)"
                         } ?: "Für die aktuelle UTC-Stunde liegt kein gültiger Modellwert vor.",
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -716,7 +735,7 @@ private fun LiveOnAirScreen() {
                     )
                 }
                 Text(
-                    "Modellwerte, keine bestätigten Live-Signale. Berechnet mit AOKI-Senderkoordinaten und -Leistung sowie deinem gespeicherten QTH. Vorläufige Standardannahmen: 10 dB erforderliches SNR und −150 dBW Rauschpegel. Noch keine Einstufung „Gut“ oder „Sehr gut“.",
+                    "Modellwerte, keine bestätigten Live-Signale. Berechnet mit AOKI-Senderkoordinaten und -Leistung sowie deinem gespeicherten QTH. Vorläufige AM-Annahmen: 6 kHz Empfangsbandbreite, 10 dB erforderliches SNR darin; man-made Rauschmodell −150 dBW bei 3 MHz. Keine Messung am Empfänger.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -895,7 +914,7 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                             .put("watts", 100.0)
                             .put("bands", JSONArray().put(7.1).put(14.2))
                             .put("requiredSnrDb", 10.0)
-                            .put("noiseDbw", -150.0)
+                            .put("noiseDbw", 150.0)
 
                         hfcastProbeStatus = NativePropagationEngine.predict(request)?.let { result ->
                             when {
