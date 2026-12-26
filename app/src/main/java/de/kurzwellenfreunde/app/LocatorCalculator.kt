@@ -86,19 +86,19 @@ internal fun DxStatisticsCard(entries:List<RadioLogEntry>) {
                 Icon(if(expanded)Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,contentDescription=if(expanded)"Zuklappen" else "Aufklappen")
             }
             if(expanded){
-                Text("SWL: ${stats.swl} · CB: ${stats.cb} · AFU: ${stats.afu}")
+                Text("SWL: ${stats.swl} · CB: ${stats.cb} · AFU: ${stats.afu} · UKW: ${stats.ukw}")
                 Text("${stats.differentStations} verschiedene Sender/Gegenstationen · ${stats.countries} unterschiedliche Länderangaben")
                 stats.bands.forEach{(band,count)->Text("$band: $count")}
                 HorizontalDivider()
                 Text("Größte Entfernung",fontWeight=FontWeight.Bold)
                 val record=stats.record
-                if(record==null)Text("Noch kein Eintrag mit zwei gültigen Maidenhead-QTH.")
+                if(record==null)Text("Noch kein Eintrag mit zwei gültigen Standorten.")
                 else{
                     Text(String.format(Locale.GERMANY,"≈ %.1f km",record.path.distanceKm),fontSize=23.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
                     Text("${record.entry.station} · ${record.entry.ownQth} → ${record.entry.otherQth}")
                     Text(record.entry.utcLabel,style=MaterialTheme.typography.bodySmall)
                 }
-                Text("${stats.distanceCount} Einträge mit berechenbarer Strecke. Länderangaben stammen aus deinen Einträgen; keine automatisch verifizierten DXCC-Länder. Entfernung zwischen Rastermitten.",style=MaterialTheme.typography.bodySmall)
+                Text("${stats.distanceCount} Einträge mit berechenbarer Strecke. Länderangaben stammen aus deinen Einträgen; keine automatisch verifizierten DXCC-Länder. Entfernung zwischen Koordinaten oder, falls nur Locator vorliegen, Rastermitten.",style=MaterialTheme.typography.bodySmall)
             }
         }
     }

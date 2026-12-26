@@ -55,3 +55,5 @@ Unter **Antenne** in der unteren Leiste kannst du offline Wellen- und Drahtläng
 **Updatefähige APK:** ab dem ersten fest signierten Build dieselbe Paket-ID, fortlaufende CI-Buildnummer und geprüfter Signaturschlüssel. Bei Wechsel von vorherigen Debug-APKs ist ggf. einmalig eine Neuinstallation nötig; vorher Logbuch-CSV exportieren, danach wieder einlesen. [Details](docs/APK_SIGNIERUNG.md).
 
 **Senderwecker:** in LIVE oder Sender am gewünschten Sendeplaneintrag eine freiwillige lokale Erinnerung auswählen. UTC/Ortszeit, Vorlauf und optional mehrere Tage; gespeicherte Erinnerungen unter Mehr. [Details](docs/SENDERWECKER.md).
+
+**UKW-DX-Logbuch:** eigenes Empfangslog (87,5–108 MHz), UTC, PI/PS, Pegel, QTH und Senderkoordinaten, Luftlinie, QSL und CSV. Optional Live-Daten vom eigenen TEF6686 über UDP 9100 empfangen; Logo-/Sendersuche und Fernsteuerung sind geplant. [Details](docs/UKW_DX_LOG.md).

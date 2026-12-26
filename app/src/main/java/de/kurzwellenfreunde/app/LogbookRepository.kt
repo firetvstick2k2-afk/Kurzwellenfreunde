@@ -18,19 +18,24 @@ internal class LogbookRepository private constructor(private val context: Contex
         }
         private const val TABLE = "radio_log"
     }
-    private val helper = object : SQLiteOpenHelper(context,"radio_logbook.db",null,1) {
+    private val helper = object : SQLiteOpenHelper(context,"radio_logbook.db",null,2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("""CREATE TABLE radio_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, utc_seconds INTEGER NOT NULL,
                 frequency_khz REAL NOT NULL, station TEXT NOT NULL, contact_name TEXT NOT NULL, mode TEXT NOT NULL,
                 own_call TEXT NOT NULL, own_qth TEXT NOT NULL, other_qth TEXT NOT NULL, country TEXT NOT NULL,
-                site TEXT NOT NULL, language TEXT NOT NULL, report TEXT NOT NULL, received_report TEXT NOT NULL, notes TEXT NOT NULL
+                site TEXT NOT NULL, language TEXT NOT NULL, report TEXT NOT NULL, received_report TEXT NOT NULL, notes TEXT NOT NULL,
+                pi TEXT NOT NULL DEFAULT '', ps TEXT NOT NULL DEFAULT '', signal TEXT NOT NULL DEFAULT '',
+                rx_lat TEXT NOT NULL DEFAULT '', rx_lon TEXT NOT NULL DEFAULT '', tx_lat TEXT NOT NULL DEFAULT '', tx_lon TEXT NOT NULL DEFAULT ''
             )""".trimIndent())
             db.execSQL("CREATE INDEX radio_log_time ON radio_log(utc_seconds DESC,id DESC)")
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            // Add migrations explicitly before incrementing the schema version. Never drop user logs.
-            error("Unbekannte Logbuch-Schemamigration $oldVersion → $newVersion")
+            if(oldVersion==1&&newVersion==2){
+                listOf("pi","ps","signal","rx_lat","rx_lon","tx_lat","tx_lon").forEach{column->
+                    db.execSQL("ALTER TABLE radio_log ADD COLUMN $column TEXT NOT NULL DEFAULT ''")
+                }
+            }else error("Unbekannte Logbuch-Schemamigration $oldVersion → $newVersion")
         }
     }
     private fun values(entry: RadioLogEntry) = ContentValues().apply {
@@ -39,13 +44,14 @@ internal class LogbookRepository private constructor(private val context: Contex
         put("own_call",entry.ownCall); put("own_qth",entry.ownQth); put("other_qth",entry.otherQth)
         put("country",entry.country); put("site",entry.site); put("language",entry.language)
         put("report",entry.report); put("received_report",entry.receivedReport); put("notes",entry.notes)
+        put("pi",entry.pi);put("ps",entry.ps);put("signal",entry.signal);put("rx_lat",entry.rxLat);put("rx_lon",entry.rxLon);put("tx_lat",entry.txLat);put("tx_lon",entry.txLon)
     }
     private fun read(cursor: Cursor): RadioLogEntry {
         fun string(name: String) = cursor.getString(cursor.getColumnIndexOrThrow(name))
         return RadioLogEntry(cursor.getLong(cursor.getColumnIndexOrThrow("id")),string("type"),
             cursor.getLong(cursor.getColumnIndexOrThrow("utc_seconds")),cursor.getDouble(cursor.getColumnIndexOrThrow("frequency_khz")),
             string("station"),string("contact_name"),string("mode"),string("own_call"),string("own_qth"),string("other_qth"),
-            string("country"),string("site"),string("language"),string("report"),string("received_report"),string("notes"))
+            string("country"),string("site"),string("language"),string("report"),string("received_report"),string("notes"),string("pi"),string("ps"),string("signal"),string("rx_lat"),string("rx_lon"),string("tx_lat"),string("tx_lon"))
     }
     private fun query() = helper.readableDatabase.query(TABLE,null,null,null,null,null,"utc_seconds DESC,id DESC")
 

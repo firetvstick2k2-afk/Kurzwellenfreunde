@@ -29,9 +29,9 @@ import java.util.Locale
 
 private val RadioDraftSaver = listSaver<RadioLogDraft,String>(
     save = { listOf(it.id.toString(),it.type,it.date,it.time,it.frequency,it.station,it.contactName,it.mode,
-        it.ownCall,it.ownQth,it.otherQth,it.country,it.site,it.language,it.report,it.receivedReport,it.notes) },
+        it.ownCall,it.ownQth,it.otherQth,it.country,it.site,it.language,it.report,it.receivedReport,it.notes,it.pi,it.ps,it.signal,it.rxLat,it.rxLon,it.txLat,it.txLon) },
     restore = { RadioLogDraft(it[0].toLong(),it[1],it[2],it[3],it[4],it[5],it[6],it[7],it[8],it[9],it[10],
-        it[11],it[12],it[13],it[14],it[15],it[16]) }
+        it[11],it[12],it[13],it[14],it[15],it[16],it.getOrElse(17){""},it.getOrElse(18){""},it.getOrElse(19){""},it.getOrElse(20){""},it.getOrElse(21){""},it.getOrElse(22){""},it.getOrElse(23){""}) }
 )
 
 @Composable
@@ -42,7 +42,12 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
     fun newDraft(type: String = "SWL", schedule: SenderScheduleEntry? = null) =
         RadioLogDraft.create(prefs.getString("own_callsign","").orEmpty(),
             prefs.getString("location_value","").orEmpty().takeIf { prefs.getString("location_type","") in listOf("gps","locator") }.orEmpty(),
-            type,schedule)
+            type,schedule).let{draft->
+            if(type=="UKW-DX"&&prefs.getString("location_type","")=="gps"){
+                val lat=prefs.getString("location_latitude","").orEmpty();val lon=prefs.getString("location_longitude","").orEmpty()
+                if(RadioLogDraft.pair(lat,lon)!=null)draft.copy(rxLat=lat,rxLon=lon)else draft
+            }else draft
+        }
     var draft by rememberSaveable(stateSaver=RadioDraftSaver) { mutableStateOf(newDraft()) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -148,7 +153,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
 
     val shown=remember(entries,query,typeFilter) {
         entries.filter { e -> (typeFilter=="Alle"||e.type==typeFilter) &&
-            (query.isBlank() || listOf(e.station,e.contactName,e.ownCall,e.ownQth,e.otherQth,e.country,e.site,e.language,e.mode,e.notes,e.frequencyKHz.toString(),e.frequencyKHz.toString().replace('.',','))
+            (query.isBlank() || listOf(e.station,e.contactName,e.ownCall,e.ownQth,e.otherQth,e.country,e.site,e.language,e.mode,e.notes,e.pi,e.ps,(e.frequencyKHz/1000).toString(),(e.frequencyKHz/1000).toString().replace('.',','),e.frequencyKHz.toString(),e.frequencyKHz.toString().replace('.',','))
                 .any{it.contains(query.trim(),ignoreCase=true)}) }
     }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -156,13 +161,13 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
             Text("Logbuch",fontSize=26.sp,fontWeight=FontWeight.Bold)
             Text("Dein persönliches Funk-Tagebuch · nur lokal gespeichert.")
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                listOf("SWL" to "＋ Gehört", "CB" to "＋ CB-QSO", "AFU" to "＋ AFU-QSO").forEach{(kind,label)->
-                    Button(enabled=!busy,onClick={draft=newDraft(kind);editing=true;receivedPrefill=false;error=""}){Text(label)}
+                listOf("UKW-DX" to "＋ UKW-DX", "SWL" to "＋ Gehört", "CB" to "＋ CB-QSO", "AFU" to "＋ AFU-QSO").forEach{(kind,label)->
+                    Button(enabled=!busy,onClick={draft=newDraft(kind);typeFilter=kind;editing=true;receivedPrefill=false;error=""}){Text(label)}
                 }
             }
             OutlinedTextField(query,{query=it.take(120)},label={Text("Logbuch durchsuchen")},singleLine=true,modifier=Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                listOf("Alle","SWL","CB","AFU").forEach{ t->FilterChip(selected=typeFilter==t,onClick={typeFilter=t},label={Text(t)})}
+                listOf("Alle","UKW-DX","SWL","CB","AFU").forEach{ t->FilterChip(selected=typeFilter==t,onClick={typeFilter=t},label={Text(t)})}
             }
             Text("${shown.size} von ${entries.size} Einträgen",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
             DxStatisticsCard(entries)
@@ -182,7 +187,12 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
                         Text(entry.station,modifier=Modifier.weight(1f),fontSize=17.sp,fontWeight=FontWeight.Bold)
                         Text(entry.type,color=MaterialTheme.colorScheme.primary)
                     }
-                    Text(String.format(Locale.GERMANY,"%.1f kHz · %s",entry.frequencyKHz,entry.mode),color=MaterialTheme.colorScheme.primary)
+                    Text(if(entry.type=="UKW-DX")String.format(Locale.GERMANY,"%.2f MHz · %s",entry.frequencyKHz/1000,entry.mode)else String.format(Locale.GERMANY,"%.1f kHz · %s",entry.frequencyKHz,entry.mode),color=MaterialTheme.colorScheme.primary)
+                    if(entry.type=="UKW-DX"){
+                        val rds=listOf(entry.pi.takeIf{it.isNotBlank()}?.let{"PI $it"},entry.ps.takeIf{it.isNotBlank()},entry.signal.takeIf{it.isNotBlank()}?.let{"$it dBµV"}).filterNotNull()
+                        if(rds.isNotEmpty())Text(rds.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
+                        QthMath.logPath(entry)?.let{path->Text(String.format(Locale.GERMANY,"Luftlinie ≈ %.1f km",path.distanceKm),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)}
+                    }
                     Text(entry.utcLabel,style=MaterialTheme.typography.bodySmall)
                     val details=listOf(entry.country,entry.site,entry.otherQth,entry.report).filter{it.isNotBlank()}
                     if(details.isNotEmpty()) Text(details.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
@@ -207,8 +217,11 @@ private fun RadioLogEditor(draft:RadioLogDraft,onChange:(RadioLogDraft)->Unit,bu
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             if(prefilled) Text("Aus Sendeplandaten vorausgefüllt. Bitte eigenen Empfang, Zeit und Angaben prüfen – der Sendeplan bestätigt keinen Empfang.",color=MaterialTheme.colorScheme.primary)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                listOf("SWL","CB","AFU").forEach{type->FilterChip(selected=draft.type==type,onClick={
-                    onChange(draft.copy(type=type))
+                listOf("UKW-DX","SWL","CB","AFU").forEach{type->FilterChip(selected=draft.type==type,onClick={
+                    if(type!=draft.type){
+                        val changed=(type=="UKW-DX")!=(draft.type=="UKW-DX")
+                        onChange(draft.copy(type=type,frequency=if(changed)"" else draft.frequency,mode=if(type=="UKW-DX")"FM" else draft.mode))
+                    }
                 },label={Text(type)})}
             }
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -219,18 +232,42 @@ private fun RadioLogEditor(draft:RadioLogDraft,onChange:(RadioLogDraft)->Unit,bu
                 val now=java.time.LocalDateTime.now(ZoneOffset.UTC)
                 onChange(draft.copy(date=now.toLocalDate().toString(),time=now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))))
             }){Text("Aktuelle UTC-Zeit übernehmen")}
-            OutlinedTextField(draft.frequency,{onChange(draft.copy(frequency=it.take(24)))},label={Text("Frequenz (kHz)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
-            Field(if(draft.type=="SWL")"Sender / gehörtes Rufzeichen" else "Gegenstation / Rufzeichen",draft.station,120){onChange(draft.copy(station=it))}
-            if(draft.type!="SWL")Field("Name (optional)",draft.contactName,120){onChange(draft.copy(contactName=it))}
+            OutlinedTextField(draft.frequency,{onChange(draft.copy(frequency=it.take(24)))},label={Text(if(draft.type=="UKW-DX")"Frequenz (MHz)" else "Frequenz (kHz)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+            Field(if(draft.type=="UKW-DX")"Sendername" else if(draft.type=="SWL")"Sender / gehörtes Rufzeichen" else "Gegenstation / Rufzeichen",draft.station,120){onChange(draft.copy(station=it))}
+            if(draft.type=="UKW-DX"){
+                if(draft.id==0L)TefLiveCard{telemetry->
+                    val now=java.time.LocalDateTime.now(ZoneOffset.UTC)
+                    onChange(draft.copy(frequency=telemetry.mhz.toString(),pi=telemetry.pi,ps=telemetry.ps,
+                        station=telemetry.ps,signal=telemetry.dbuv?.toString().orEmpty(),mode="FM",
+                        date=now.toLocalDate().toString(),time=now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                        otherQth="",country="",site="",txLat="",txLon=""))
+                }
+                Field("RDS PI (optional, 4 Hex-Zeichen)",draft.pi,4){onChange(draft.copy(pi=it.uppercase(Locale.ROOT)))}
+                Field("RDS PS (optional)",draft.ps,8){onChange(draft.copy(ps=it))}
+                Field("Signalpegel dBµV (optional)",draft.signal,12){onChange(draft.copy(signal=it))}
+            }
+            if(draft.type !in listOf("SWL","UKW-DX"))Field("Name (optional)",draft.contactName,120){onChange(draft.copy(contactName=it))}
             Field("Betriebsart",draft.mode,24){onChange(draft.copy(mode=it))}
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 listOf("AM","FM","USB","LSB","CW","SSB","DIGI").forEach{m->FilterChip(selected=draft.mode==m,onClick={onChange(draft.copy(mode=m))},label={Text(m)})}
             }
             Field("Eigenes Rufzeichen (optional)",draft.ownCall,32){onChange(draft.copy(ownCall=it))}
-            Field("Eigener QTH (optional)",draft.ownQth,80){onChange(draft.copy(ownQth=it))}
-            Field("Sender-/Gegen-QTH (optional)",draft.otherQth,80){onChange(draft.copy(otherQth=it))}
+            Field("Eigener QTH (optional)",draft.ownQth,80){onChange(draft.copy(ownQth=it,rxLat="",rxLon=""))}
+            Field("Sender-/Gegen-QTH (optional)",draft.otherQth,80){onChange(draft.copy(otherQth=it,txLat="",txLon=""))}
+            if(draft.type=="UKW-DX"){
+                Text("Koordinaten optional · tatsächlichen Sendemast wählen",fontWeight=FontWeight.Bold)
+                Field("Empfang Breitengrad",draft.rxLat,24){onChange(draft.copy(rxLat=it))}
+                Field("Empfang Längengrad",draft.rxLon,24){onChange(draft.copy(rxLon=it))}
+                Field("Sender Breitengrad",draft.txLat,24){onChange(draft.copy(txLat=it))}
+                Field("Sender Längengrad",draft.txLon,24){onChange(draft.copy(txLon=it))}
+                val rx=RadioLogDraft.pair(draft.rxLat,draft.rxLon)?:QthMath.point(draft.ownQth)
+                val tx=RadioLogDraft.pair(draft.txLat,draft.txLon)?:QthMath.point(draft.otherQth)
+                val path=if(rx!=null&&tx!=null&&RadioLogDraft.validPair(draft.rxLat,draft.rxLon)&&RadioLogDraft.validPair(draft.txLat,draft.txLon))QthMath.path(rx,tx)else null
+                Text(path?.let{String.format(Locale.GERMANY,"Luftlinie ≈ %.1f km",it.distanceKm)}?:"Luftlinie: Senderstandort noch unbekannt.",color=MaterialTheme.colorScheme.primary)
+                Text("Bei Locator-Angabe wird dessen Rastermitte verwendet. PI oder Sendername alleine identifizieren keinen Sendemast.",style=MaterialTheme.typography.bodySmall)
+            }
             Field("Land (optional)",draft.country,80){onChange(draft.copy(country=it))}
-            if(draft.type=="SWL"){
+            if(draft.type in listOf("SWL","UKW-DX")){
                 Field("Senderstandort (optional)",draft.site,120){onChange(draft.copy(site=it))}
                 Field("Sprache (optional)",draft.language,40){onChange(draft.copy(language=it))}
                 Field("SINPO / Empfangsrapport (optional)",draft.report,40){onChange(draft.copy(report=it))}

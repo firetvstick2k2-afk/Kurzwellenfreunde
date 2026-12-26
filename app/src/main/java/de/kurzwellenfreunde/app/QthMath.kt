@@ -38,6 +38,11 @@ internal object QthMath {
         val a=point(from)?:return null;val b=point(to)?:return null
         return path(a,b)
     }
+    fun logPath(entry:RadioLogEntry):QthPath? {
+        val a=RadioLogDraft.pair(entry.rxLat,entry.rxLon)?:point(entry.ownQth)?:return null
+        val b=RadioLogDraft.pair(entry.txLat,entry.txLon)?:point(entry.otherQth)?:return null
+        return path(a,b)
+    }
     fun compass(degrees: Double): String =
         listOf("N","NO","O","SO","S","SW","W","NW")[(floor((degrees+22.5)/45.0).toInt()+8)%8]
 }
@@ -45,7 +50,7 @@ internal object QthMath {
 internal data class DxRecord(val entry:RadioLogEntry,val path:QthPath)
 internal data class DxStatistics(
     val total:Int,val swl:Int,val cb:Int,val afu:Int,val differentStations:Int,val countries:Int,
-    val bands:List<Pair<String,Int>>,val distanceCount:Int,val record:DxRecord?
+    val bands:List<Pair<String,Int>>,val distanceCount:Int,val record:DxRecord?,val ukw:Int=0
 )
 internal object DxStatisticsMath {
     fun band(frequencyKHz:Double):String = when {
@@ -62,8 +67,8 @@ internal object DxStatisticsMath {
         val counts=entries.groupingBy{band(it.frequencyKHz)}.eachCount()
         val bands=listOf("VLF","LW / LF","MW / MF","KW / HF","VHF","UHF","SHF")
             .mapNotNull{b->counts[b]?.let{b to it}}
-        val distances=entries.mapNotNull{e->QthMath.between(e.ownQth,e.otherQth)?.let{DxRecord(e,it)}}
+        val distances=entries.mapNotNull{e->QthMath.logPath(e)?.let{DxRecord(e,it)}}
         return DxStatistics(entries.size,entries.count{it.type=="SWL"},entries.count{it.type=="CB"},entries.count{it.type=="AFU"},
-            distinct(entries.map{it.station}),distinct(entries.map{it.country}),bands,distances.size,distances.maxByOrNull{it.path.distanceKm})
+            distinct(entries.map{it.station}),distinct(entries.map{it.country}),bands,distances.size,distances.maxByOrNull{it.path.distanceKm},entries.count{it.type=="UKW-DX"})
     }
 }

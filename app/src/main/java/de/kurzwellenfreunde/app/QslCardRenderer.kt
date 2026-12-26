@@ -78,7 +78,7 @@ internal object QslCardRenderer {
             c.save();c.translate(68f,558f);layout.draw(c);c.restore()
         }
         rect(44f,666f,1156f,668f,p.accent)
-        text("QSL · ${if(data.kind.startsWith("SWL"))"Eigener Empfangsbericht" else "Eigene QSO-Bestätigung"}",44f,696f,800f,18f,p.muted)
+        text("QSL · ${if(data.kind.startsWith("SWL")||data.kind.startsWith("UKW-DX"))"Eigener Empfangsbericht" else "Eigene QSO-Bestätigung"}",44f,696f,800f,18f,p.muted)
         text("73!",1050f,696f,106f,23f,p.accent,true)
         return bitmap
     }
