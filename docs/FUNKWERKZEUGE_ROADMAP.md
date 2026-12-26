@@ -41,4 +41,4 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 
 #107: Senderwecker umgesetzt, [Details und neue UKW-DX-Idee](SENDERWECKER.md). CI 51995492878 erfolgreich (native/JVM/APK), Signatur wie #106, VersionCode 107. APK SHA-256 ee0731ab75f90fea26688ca4d70f9b89b2c46e2203d6237b744ad8f3764827e8. Gerätetest offen.
 
-9. [~] **UKW-DX-Logger:** manuelles Log, RDS PI/PS, GPS/QTH, Luftlinie und erweiterter CSV-Import umgesetzt. TEF6686-Live-Empfang eingebaut, Gerätetest sowie Sender-/Logo-Suche und spätere Fernsteuerung offen. [Details](UKW_DX_LOG.md).
+9. [~] **UKW-DX-Logger:** manuelles Log, RDS PI/PS, GPS/QTH, Luftlinie und erweiterter CSV-Import umgesetzt. TEF6686-Live-Empfang eingebaut, Gerätetest offen; Logo-Suche und eigenes Bild lokal umgesetzt. Sendemast-Abgleich und spätere Fernsteuerung offen. [Details](UKW_DX_LOG.md).

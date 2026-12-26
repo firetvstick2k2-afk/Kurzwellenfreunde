@@ -189,6 +189,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
                     }
                     Text(if(entry.type=="UKW-DX")String.format(Locale.GERMANY,"%.2f MHz · %s",entry.frequencyKHz/1000,entry.mode)else String.format(Locale.GERMANY,"%.1f kHz · %s",entry.frequencyKHz,entry.mode),color=MaterialTheme.colorScheme.primary)
                     if(entry.type=="UKW-DX"){
+                        UkwLogoBadge(entry)
                         val rds=listOf(entry.pi.takeIf{it.isNotBlank()}?.let{"PI $it"},entry.ps.takeIf{it.isNotBlank()},entry.signal.takeIf{it.isNotBlank()}?.let{"$it dBµV"}).filterNotNull()
                         if(rds.isNotEmpty())Text(rds.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
                         QthMath.logPath(entry)?.let{path->Text(String.format(Locale.GERMANY,"Luftlinie ≈ %.1f km",path.distanceKm),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)}
@@ -212,6 +213,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
 @Composable
 private fun RadioLogEditor(draft:RadioLogDraft,onChange:(RadioLogDraft)->Unit,busy:Boolean,
     prefilled:Boolean,error:String,onCancel:()->Unit,onSave:()->Unit) {
+    val context=LocalContext.current
     Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text(if(draft.id==0L)"Neuer Logbucheintrag" else "Eintrag bearbeiten",fontSize=22.sp,fontWeight=FontWeight.Bold)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -256,6 +258,13 @@ private fun RadioLogEditor(draft:RadioLogDraft,onChange:(RadioLogDraft)->Unit,bu
             Field("Sender-/Gegen-QTH (optional)",draft.otherQth,80){onChange(draft.copy(otherQth=it,txLat="",txLon=""))}
             if(draft.type=="UKW-DX"){
                 Text("Koordinaten optional · tatsächlichen Sendemast wählen",fontWeight=FontWeight.Bold)
+                val fm=RadioLogDraft.fmMHz(draft.frequency)
+                OutlinedButton(enabled=fm!=null,onClick={
+                    val url=android.net.Uri.parse("https://maps.fmdx.org/").buildUpon()
+                        .appendQueryParameter("freq",fm.toString()).build()
+                    runCatching{context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,url))}
+                },modifier=Modifier.fillMaxWidth()){Text("Sendemast in FM-DX Maps suchen")}
+                Text("Öffnet die externe Senderkarte mit der Frequenz, ohne deinen QTH zu übertragen. Standort anschließend selbst übernehmen.",style=MaterialTheme.typography.bodySmall)
                 Field("Empfang Breitengrad",draft.rxLat,24){onChange(draft.copy(rxLat=it))}
                 Field("Empfang Längengrad",draft.rxLon,24){onChange(draft.copy(rxLon=it))}
                 Field("Sender Breitengrad",draft.txLat,24){onChange(draft.copy(txLat=it))}
@@ -267,6 +276,7 @@ private fun RadioLogEditor(draft:RadioLogDraft,onChange:(RadioLogDraft)->Unit,bu
                 Text("Bei Locator-Angabe wird dessen Rastermitte verwendet. PI oder Sendername alleine identifizieren keinen Sendemast.",style=MaterialTheme.typography.bodySmall)
             }
             Field("Land (optional)",draft.country,80){onChange(draft.copy(country=it))}
+            if(draft.type=="UKW-DX")UkwLogoEditor(draft)
             if(draft.type in listOf("SWL","UKW-DX")){
                 Field("Senderstandort (optional)",draft.site,120){onChange(draft.copy(site=it))}
                 Field("Sprache (optional)",draft.language,40){onChange(draft.copy(language=it))}
