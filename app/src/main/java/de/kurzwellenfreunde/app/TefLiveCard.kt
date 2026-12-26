@@ -134,10 +134,9 @@ internal fun TefLiveCard(onUse:(TefTelemetry)->Unit){
                             val row=String(buffer,0,packet.length,Charsets.UTF_8)
                             val valid=if(port==9100){
                                 val data=TefTelemetryParser.parse(row)
-                                if(data!=null)modernData=FreshTef(data,now,9100)
+                                if(data!=null){modernData=FreshTef(data,now,9100);hint=""}
                                 else if(source==null||source==address){
-                                    val header=row.substringBefore(',').take(32).filter{it.isLetterOrDigit()||it in " ._-"}
-                                    hint="9100: Typ $header · ${row.count{it==','}+1} Felder"
+                                    hint=TefTelemetryParser.diagnosticHeader(row)
                                 }
                                 data!=null
                             }else assembler.accept(row,now)

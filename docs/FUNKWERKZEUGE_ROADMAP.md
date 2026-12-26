@@ -45,3 +45,5 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 
 - [x] Weltkarte und DX-Radar-Benachrichtigung am 26.12. 20:41 per Gerätetest bestätigt. 
 - [~] TEF-Verbindung: Original-Logger funktioniert auf demselben Hotspot. CSV-Datumsfelder korrigiert, StationList 9030, automatische passive IP-Erkennung und Empfangsdiagnostik ergänzt; CI/erneuter Gerätetest offen. Siehe UKW_DX_LOG.md.
+
+- [~] #110 CI erfolgreich; 22-Felder-UDP-9100-Empfang am Gerät bestätigt, Dateninterpretation noch nicht. #111 strukturelle CSV-Auswertung ergänzt; erneute CI/Gerätetest offen.

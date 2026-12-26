@@ -12,33 +12,44 @@ internal object TefTelemetryParser {
         val f=row.trimEnd('\r','\n').split(',')
         if(f.size !in 16..28||f[0].trim().removePrefix("\uFEFF") !in listOf("TEF6686","TEF6687","TEF6688","TEF6689"))return null
         if(f[1].isBlank()||f[1].length>40)return null
-        // getCurrentDateTime(true) expands into date,time,UTC offset, then an empty column.
-        // Without RTC it returns "-,-". Some variants use one combined timestamp.
-        val date=Regex("(?:[0-9]{2}[-/][0-9]{2}[-/][0-9]{4}|[0-9]{4}-[0-9]{2}-[0-9]{2})")
-        val time=Regex("[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?: [AP]M)?",RegexOption.IGNORE_CASE)
-        val offset=Regex("(?:UTC|GMT)?\\s*[+-]?[0-9]{1,2}(?::[0-9]{2}|\\.[0-9]{1,2})?",RegexOption.IGNORE_CASE)
-        val base=when{
-            f[3].trim()=="-"&&f[4].trim()=="-"->5
-            date.matches(f[3].trim())&&time.matches(f[4].trim())&&offset.matches(f[5].trim())&&f[6].isBlank()->7
-            date.matches(f[3].trim())&&time.matches(f[4].trim())&&offset.matches(f[5].trim())->6
-            date.matches(f[3].trim())&&time.matches(f[4].trim())->5
-            f[3].trim().matches(Regex("${date.pattern}[ T]${time.pattern}"))->4
-            else->return null
+        // The firmware's date/time/offset block differs across releases and forks.
+        // Look only at the documented frequency positions 4..7, and require a unique
+        // frequency + PI-shaped value + signal-shaped value, never a bare number.
+        val frequency=Regex("[0-9]{2,3}(?:\\.[0-9]{1,3})?")
+        val piField=Regex("[0-9A-Fa-f? -]{0,8}")
+        val signal=Regex("([+-]?(?:[0-9]+(?:\\.[0-9]+)?|NaN|Infinity))\\s*([^\\s,]{0,12})",RegexOption.IGNORE_CASE)
+        val candidates=(4..7).filter{base->
+            f.size-base in 12..18 &&
+            frequency.matches(f[base].trim()) &&
+            RadioLogDraft.fmMHz(f[base])!=null &&
+            piField.matches(f[base+1].trim()) &&
+            signal.matches(f[base+2].trim()) &&
+            f[base+3].trim() in listOf("0","1","true","false")
         }
-        if(f.size<=base+11)return null
+        val base=candidates.singleOrNull()?:return null
         val mhz=RadioLogDraft.fmMHz(f[base])?:return null
         val pi=f[base+1].trim().uppercase(Locale.ROOT).takeIf{it.matches(Regex("[0-9A-F]{4}"))&&it!="0000"}.orEmpty()
         val ps=f[base+10].trim().takeIf{it.length<=8&&it.none{c->c.isISOControl()}}.orEmpty()
-        val parts=f[base+2].trim().split(Regex("\\s+"),limit=2)
-        val level=if(parts.size==2)parts[0].toDoubleOrNull()?.takeIf{it.isFinite()}?.let{value->
-            when(parts[1]){
-                "dBμV","dBµV","dBuV"->value
-                "dBf"->value-10.875
-                "dBm"->value+108.7506126339
+        val parts=signal.matchEntire(f[base+2].trim())?.groupValues.orEmpty()
+        val level=if(parts.size==3)parts[1].toDoubleOrNull()?.takeIf{it.isFinite()}?.let{value->
+            when(parts[2].replace('μ','u').replace('µ','u').lowercase(Locale.ROOT)){
+                "dbuv"->value
+                "dbf"->value-10.875
+                "dbm"->value+108.7506126339
                 else->null
             }
         }else null
         return TefTelemetry(mhz,pi,ps,level?.takeIf{it in -40.0..140.0}?.let{round(it*10)/10})
+    }
+    // Local troubleshooting only: first ten fields of a recognized TEF header.
+    // No RT/PS payloads, no storage or network transfer.
+    fun diagnosticHeader(row:String):String{
+        val fields=row.take(4096).trimEnd('\r','\n').split(',')
+        val chip=fields.firstOrNull()?.trim()?.removePrefix("\uFEFF").orEmpty()
+        if(chip !in listOf("TEF6686","TEF6687","TEF6688","TEF6689"))return "9100: anderer Pakettyp"
+        return "9100: $chip · ${fields.size} Felder\n"+fields.take(10).mapIndexed{i,field->
+            "[$i] "+field.take(40).filter{!it.isISOControl()}.ifBlank{"–"}
+        }.joinToString(" | ")
     }
     fun localIp(value:String):String? {
         val fields=value.trim().split('.')

@@ -31,7 +31,13 @@ class TefTelemetryTest {
         assertEquals(42.5,d.dbuv!!,0.01)
         assertEquals(d,TefTelemetryParser.parse(original.replace("2026-12-26 19:00:00","-,-")))
         assertEquals(d,TefTelemetryParser.parse(original.replace("2026-12-26 19:00:00","12/26/2026,8:00:00 PM, 2,")))
-        assertNull(TefTelemetryParser.parse(original.replace("2026-12-26 19:00:00","unrecognized,95.4")))
+        // Real hardware sends 22 columns; date syntax must not decide how to read radio data.
+        assertEquals(d,TefTelemetryParser.parse(original.replace("2026-12-26 19:00:00","26.12.2026,20:00:00, GMT+02:00 (local),")))
+        assertEquals(d,TefTelemetryParser.parse(original.replace("2026-12-26 19:00:00","unrecognized,95.4")))
+        assertNull(TefTelemetryParser.parse(original.replace("99.20,D123,42.5 dBμV","99.20,not-a-pi,unrelated")))
+        assertEquals(42.5,TefTelemetryParser.parse(packet(signal="42.5dBµV"))!!.dbuv!!,0.01)
+        assertTrue(TefTelemetryParser.diagnosticHeader(dated).contains("[7] 99.20"))
+        assertFalse(TefTelemetryParser.diagnosticHeader(dated).contains("TEST FM"))
     }
     @Test fun legacyStationListUpdates(){
         val d=LegacyTefAssembler()
