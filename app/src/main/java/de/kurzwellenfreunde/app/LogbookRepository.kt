@@ -1,0 +1,80 @@
+package de.kurzwellenfreunde.app
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Local private SQLite database. No network and no transmission of logbook contents. */
+internal class LogbookRepository private constructor(private val context: Context) {
+    companion object {
+        @Volatile private var instance: LogbookRepository? = null
+        fun get(context: Context): LogbookRepository = instance ?: synchronized(this) {
+            instance ?: LogbookRepository(context.applicationContext).also { instance = it }
+        }
+        private const val TABLE = "radio_log"
+    }
+    private val helper = object : SQLiteOpenHelper(context,"radio_logbook.db",null,1) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL("""CREATE TABLE radio_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, utc_seconds INTEGER NOT NULL,
+                frequency_khz REAL NOT NULL, station TEXT NOT NULL, contact_name TEXT NOT NULL, mode TEXT NOT NULL,
+                own_call TEXT NOT NULL, own_qth TEXT NOT NULL, other_qth TEXT NOT NULL, country TEXT NOT NULL,
+                site TEXT NOT NULL, language TEXT NOT NULL, report TEXT NOT NULL, received_report TEXT NOT NULL, notes TEXT NOT NULL
+            )""".trimIndent())
+            db.execSQL("CREATE INDEX radio_log_time ON radio_log(utc_seconds DESC,id DESC)")
+        }
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            // Add migrations explicitly before incrementing the schema version. Never drop user logs.
+            error("Unbekannte Logbuch-Schemamigration $oldVersion → $newVersion")
+        }
+    }
+    private fun values(entry: RadioLogEntry) = ContentValues().apply {
+        put("type",entry.type); put("utc_seconds",entry.utcSeconds); put("frequency_khz",entry.frequencyKHz)
+        put("station",entry.station); put("contact_name",entry.contactName); put("mode",entry.mode)
+        put("own_call",entry.ownCall); put("own_qth",entry.ownQth); put("other_qth",entry.otherQth)
+        put("country",entry.country); put("site",entry.site); put("language",entry.language)
+        put("report",entry.report); put("received_report",entry.receivedReport); put("notes",entry.notes)
+    }
+    private fun read(cursor: Cursor): RadioLogEntry {
+        fun string(name: String) = cursor.getString(cursor.getColumnIndexOrThrow(name))
+        return RadioLogEntry(cursor.getLong(cursor.getColumnIndexOrThrow("id")),string("type"),
+            cursor.getLong(cursor.getColumnIndexOrThrow("utc_seconds")),cursor.getDouble(cursor.getColumnIndexOrThrow("frequency_khz")),
+            string("station"),string("contact_name"),string("mode"),string("own_call"),string("own_qth"),string("other_qth"),
+            string("country"),string("site"),string("language"),string("report"),string("received_report"),string("notes"))
+    }
+    private fun query() = helper.readableDatabase.query(TABLE,null,null,null,null,null,"utc_seconds DESC,id DESC")
+
+    suspend fun entries(): List<RadioLogEntry> = withContext(Dispatchers.IO) {
+        query().use { cursor -> buildList { while(cursor.moveToNext()) add(read(cursor)) } }
+    }
+    suspend fun save(entry: RadioLogEntry): Long = withContext(Dispatchers.IO) {
+        val db = helper.writableDatabase
+        if(entry.id == 0L) db.insertOrThrow(TABLE,null,values(entry))
+        else {
+            check(db.update(TABLE,values(entry),"id = ?",arrayOf(entry.id.toString())) == 1) { "Eintrag nicht mehr gefunden." }
+            entry.id
+        }
+    }
+    suspend fun delete(id: Long): Boolean = withContext(Dispatchers.IO) {
+        helper.writableDatabase.delete(TABLE,"id = ?",arrayOf(id.toString())) == 1
+    }
+    suspend fun exportCsv(uri: Uri): Int = withContext(Dispatchers.IO) {
+        var count = 0
+        val stream = context.contentResolver.openOutputStream(uri,"w") ?: error("Datei kann nicht geöffnet werden.")
+        stream.bufferedWriter(Charsets.UTF_8).use { writer ->
+            writer.write("\uFEFF")
+            writer.write(LogbookCsv.row(LogbookCsv.header));writer.write("\r\n")
+            query().use { cursor ->
+                while(cursor.moveToNext()) {
+                    writer.write(LogbookCsv.record(read(cursor)));writer.write("\r\n");count++
+                }
+            }
+        }
+        count
+    }
+}

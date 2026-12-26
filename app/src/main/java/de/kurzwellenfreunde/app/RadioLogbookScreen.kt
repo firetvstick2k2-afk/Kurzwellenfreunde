@@ -1,0 +1,224 @@
+package de.kurzwellenfreunde.app
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.Locale
+
+private val RadioDraftSaver = listSaver<RadioLogDraft,String>(
+    save = { listOf(it.id.toString(),it.type,it.date,it.time,it.frequency,it.station,it.contactName,it.mode,
+        it.ownCall,it.ownQth,it.otherQth,it.country,it.site,it.language,it.report,it.receivedReport,it.notes) },
+    restore = { RadioLogDraft(it[0].toLong(),it[1],it[2],it[3],it[4],it[5],it[6],it[7],it[8],it[9],it[10],
+        it[11],it[12],it[13],it[14],it[15],it[16]) }
+)
+
+@Composable
+internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed: () -> Unit) {
+    val context = LocalContext.current
+    val repo = remember { LogbookRepository.get(context) }
+    val prefs = remember { context.getSharedPreferences("kurzwellenfreunde_settings",android.content.Context.MODE_PRIVATE) }
+    fun newDraft(type: String = "SWL", schedule: SenderScheduleEntry? = null) =
+        RadioLogDraft.create(prefs.getString("own_callsign","").orEmpty(),
+            prefs.getString("location_value","").orEmpty().takeIf { prefs.getString("location_type","") in listOf("gps","locator") }.orEmpty(),
+            type,schedule)
+    var draft by rememberSaveable(stateSaver=RadioDraftSaver) { mutableStateOf(newDraft()) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var typeFilter by rememberSaveable { mutableStateOf("Alle") }
+    var receivedPrefill by rememberSaveable { mutableStateOf(false) }
+    var entries by remember { mutableStateOf<List<RadioLogEntry>>(emptyList()) }
+    var revision by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<RadioLogEntry?>(null) }
+    val scope=rememberCoroutineScope()
+
+    LaunchedEffect(prefill) {
+        if(prefill != null) {
+            draft = newDraft("SWL",prefill);editing=true;receivedPrefill=true;error=""
+            onPrefillConsumed()
+        }
+    }
+    LaunchedEffect(revision) {
+        loading=true
+        try { entries=repo.entries() }
+        catch(cancelled:CancellationException){throw cancelled}
+        catch(_:Exception){error="Logbuch konnte nicht gelesen werden."}
+        finally{loading=false}
+    }
+    val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->
+        if(uri!=null) {
+            busy=true;error=""
+            scope.launch {
+                try { message="${repo.exportCsv(uri)} Einträge als CSV exportiert." }
+                catch(cancelled:CancellationException){throw cancelled}
+                catch(_:Exception){error="CSV konnte nicht vollständig geschrieben werden."}
+                finally{busy=false}
+            }
+        }
+    }
+
+    if(editing) {
+        BackHandler(enabled=!busy){editing=false;error=""}
+        RadioLogEditor(draft=draft,onChange={draft=it},busy=busy,
+            prefilled=receivedPrefill,error=error,onCancel={editing=false;error=""},onSave={
+                val invalid=draft.validate()
+                val entry=draft.toEntry()
+                if(invalid!=null||entry==null) error=invalid ?: "Eingaben überprüfen."
+                else {
+                    busy=true;error=""
+                    scope.launch {
+                        try {
+                            repo.save(entry);editing=false;receivedPrefill=false;message="Eintrag gespeichert.";revision++
+                        } catch(cancelled:CancellationException){throw cancelled}
+                        catch(_:Exception){error="Eintrag konnte nicht gespeichert werden."}
+                        finally{busy=false}
+                    }
+                }
+            })
+        return
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(onDismissRequest={deleteTarget=null},title={Text("Eintrag löschen?")},
+            text={Text("${target.station} · ${target.utcLabel}\nNur dieser lokale Logbucheintrag wird entfernt.")},
+            confirmButton={TextButton(enabled=!busy,onClick={
+                deleteTarget=null;busy=true;error=""
+                scope.launch {
+                    try { if(repo.delete(target.id)){message="Eintrag entfernt.";revision++}else error="Eintrag nicht mehr gefunden." }
+                    catch(cancelled:CancellationException){throw cancelled}
+                    catch(_:Exception){error="Eintrag konnte nicht entfernt werden."}
+                    finally{busy=false}
+                }
+            }){Text("Löschen")}},
+            dismissButton={TextButton(onClick={deleteTarget=null}){Text("Abbrechen")}})
+    }
+
+    val shown=remember(entries,query,typeFilter) {
+        entries.filter { e -> (typeFilter=="Alle"||e.type==typeFilter) &&
+            (query.isBlank() || listOf(e.station,e.contactName,e.ownCall,e.ownQth,e.otherQth,e.country,e.site,e.language,e.mode,e.notes,e.frequencyKHz.toString(),e.frequencyKHz.toString().replace('.',','))
+                .any{it.contains(query.trim(),ignoreCase=true)}) }
+    }
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        item("log_header"){
+            Text("Logbuch",fontSize=26.sp,fontWeight=FontWeight.Bold)
+            Text("Dein persönliches Funk-Tagebuch · nur lokal gespeichert.")
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                listOf("SWL" to "＋ Gehört", "CB" to "＋ CB-QSO", "AFU" to "＋ AFU-QSO").forEach{(kind,label)->
+                    Button(enabled=!busy,onClick={draft=newDraft(kind);editing=true;receivedPrefill=false;error=""}){Text(label)}
+                }
+            }
+            OutlinedTextField(query,{query=it.take(120)},label={Text("Logbuch durchsuchen")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                listOf("Alle","SWL","CB","AFU").forEach{ t->FilterChip(selected=typeFilter==t,onClick={typeFilter=t},label={Text(t)})}
+            }
+            Text("${shown.size} von ${entries.size} Einträgen",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
+            OutlinedButton(enabled=entries.isNotEmpty()&&!busy&&!loading,onClick={
+                export.launch("Kurzwellenfreunde-Logbuch-${LocalDate.now(ZoneOffset.UTC)}.csv")
+            },modifier=Modifier.fillMaxWidth()){Text("Alle Einträge als CSV exportieren")}
+            if(loading||busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodySmall)
+            if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            if(!loading&&shown.isEmpty()) Text(if(entries.isEmpty())"Noch keine Einträge. Trage deinen ersten Empfang selbst ein." else "Keine passenden Einträge.")
+        }
+        items(shown,key={it.id}){entry->
+            Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
+                Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                        Text(entry.station,modifier=Modifier.weight(1f),fontSize=17.sp,fontWeight=FontWeight.Bold)
+                        Text(entry.type,color=MaterialTheme.colorScheme.primary)
+                    }
+                    Text(String.format(Locale.GERMANY,"%.1f kHz · %s",entry.frequencyKHz,entry.mode),color=MaterialTheme.colorScheme.primary)
+                    Text(entry.utcLabel,style=MaterialTheme.typography.bodySmall)
+                    val details=listOf(entry.country,entry.site,entry.otherQth,entry.report).filter{it.isNotBlank()}
+                    if(details.isNotEmpty()) Text(details.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
+                    if(entry.notes.isNotBlank())Text(entry.notes.take(160)+if(entry.notes.length>160)" …" else "",style=MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        TextButton(enabled=!busy,onClick={draft=RadioLogDraft.from(entry);editing=true;receivedPrefill=false;error=""}){Text("Bearbeiten")}
+                        TextButton(enabled=!busy,onClick={deleteTarget=entry}){Text("Löschen")}
+                    }
+                }
+            }
+        }
+        item("qsl_hint"){Text("Digitale QSL-Karten folgen als eigener Schritt.",style=MaterialTheme.typography.bodySmall)}
+    }
+}
+
+@Composable
+private fun RadioLogEditor(draft:RadioLogDraft,onChange:(RadioLogDraft)->Unit,busy:Boolean,
+    prefilled:Boolean,error:String,onCancel:()->Unit,onSave:()->Unit) {
+    Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Text(if(draft.id==0L)"Neuer Logbucheintrag" else "Eintrag bearbeiten",fontSize=22.sp,fontWeight=FontWeight.Bold)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            if(prefilled) Text("Aus Sendeplandaten vorausgefüllt. Bitte eigenen Empfang, Zeit und Angaben prüfen – der Sendeplan bestätigt keinen Empfang.",color=MaterialTheme.colorScheme.primary)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                listOf("SWL","CB","AFU").forEach{type->FilterChip(selected=draft.type==type,onClick={
+                    onChange(draft.copy(type=type))
+                },label={Text(type)})}
+            }
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                OutlinedTextField(draft.date,{onChange(draft.copy(date=it.take(10)))},label={Text("Datum UTC")},placeholder={Text("JJJJ-MM-TT")},singleLine=true,modifier=Modifier.weight(1f))
+                OutlinedTextField(draft.time,{onChange(draft.copy(time=it.take(5)))},label={Text("Zeit UTC")},placeholder={Text("HH:mm")},singleLine=true,modifier=Modifier.weight(1f))
+            }
+            TextButton(onClick={
+                val now=java.time.LocalDateTime.now(ZoneOffset.UTC)
+                onChange(draft.copy(date=now.toLocalDate().toString(),time=now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))))
+            }){Text("Aktuelle UTC-Zeit übernehmen")}
+            OutlinedTextField(draft.frequency,{onChange(draft.copy(frequency=it.take(24)))},label={Text("Frequenz (kHz)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+            Field(if(draft.type=="SWL")"Sender / gehörtes Rufzeichen" else "Gegenstation / Rufzeichen",draft.station,120){onChange(draft.copy(station=it))}
+            if(draft.type!="SWL")Field("Name (optional)",draft.contactName,120){onChange(draft.copy(contactName=it))}
+            Field("Betriebsart",draft.mode,24){onChange(draft.copy(mode=it))}
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                listOf("AM","FM","USB","LSB","CW","SSB","DIGI").forEach{m->FilterChip(selected=draft.mode==m,onClick={onChange(draft.copy(mode=m))},label={Text(m)})}
+            }
+            Field("Eigenes Rufzeichen (optional)",draft.ownCall,32){onChange(draft.copy(ownCall=it))}
+            Field("Eigener QTH (optional)",draft.ownQth,80){onChange(draft.copy(ownQth=it))}
+            Field("Sender-/Gegen-QTH (optional)",draft.otherQth,80){onChange(draft.copy(otherQth=it))}
+            Field("Land (optional)",draft.country,80){onChange(draft.copy(country=it))}
+            if(draft.type=="SWL"){
+                Field("Senderstandort (optional)",draft.site,120){onChange(draft.copy(site=it))}
+                Field("Sprache (optional)",draft.language,40){onChange(draft.copy(language=it))}
+                Field("SINPO / Empfangsrapport (optional)",draft.report,40){onChange(draft.copy(report=it))}
+            } else {
+                Field("Rapport gegeben (optional)",draft.report,40){onChange(draft.copy(report=it))}
+                Field("Rapport erhalten (optional)",draft.receivedReport,40){onChange(draft.copy(receivedReport=it))}
+            }
+            OutlinedTextField(draft.notes,{onChange(draft.copy(notes=it.take(2000)))},label={Text("Notizen (optional)")},minLines=3,maxLines=6,modifier=Modifier.fillMaxWidth())
+        }
+        if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedButton(enabled=!busy,onClick=onCancel,modifier=Modifier.weight(1f)){Text("Abbrechen")}
+            Button(enabled=!busy,onClick=onSave,modifier=Modifier.weight(1f)){Text("Speichern")}
+        }
+    }
+}
+
+@Composable
+private fun Field(label:String,value:String,max:Int,onValue:(String)->Unit) {
+    OutlinedTextField(value,{onValue(it.take(max))},label={Text(label)},singleLine=true,modifier=Modifier.fillMaxWidth())
+}

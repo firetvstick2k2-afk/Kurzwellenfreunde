@@ -145,6 +145,8 @@ private fun KurzwellenfreundeApp() {
         return
     }
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+    var logPrefill by remember { mutableStateOf<SenderScheduleEntry?>(null) }
+    val openLog: (SenderScheduleEntry) -> Unit = { entry -> logPrefill = entry; selectedTab = AppTab.LOGBOOK }
     val context = LocalContext.current
     val preferences = remember {
         context.getSharedPreferences("kurzwellenfreunde_settings", Context.MODE_PRIVATE)
@@ -311,10 +313,10 @@ private fun KurzwellenfreundeApp() {
                     onOpenSearch = { selectedTab = AppTab.SEARCH },
                     onOpenLogbook = { selectedTab = AppTab.LOGBOOK }
                 )
-                AppTab.SEARCH -> SenderSearchScreen(offlineMode)
-                AppTab.LIVE -> LiveOnAirScreen(offlineMode, gpsPending, gpsMessage, revision)
+                AppTab.SEARCH -> SenderSearchScreen(offlineMode, openLog)
+                AppTab.LIVE -> LiveOnAirScreen(offlineMode, gpsPending, gpsMessage, revision, openLog)
                 AppTab.BAND_MONITOR -> BandOpeningMonitorScreen(offlineMode, bandRepo)
-                AppTab.LOGBOOK -> LogbookScreen()
+                AppTab.LOGBOOK -> RadioLogbookScreen(logPrefill) { logPrefill = null }
                 AppTab.MORE -> MoreScreen(offlineMode, startupMessage, onRefreshAll = { manualStartupRevision++ }) {
                     offlineMode = it
                     preferences.edit().putBoolean("offline_mode", it).apply()
@@ -454,7 +456,7 @@ private fun InfoTile(title: String, subtitle: String, modifier: Modifier = Modif
 }
 
 @Composable
-private fun SenderSearchScreen(offlineMode: Boolean) {
+private fun SenderSearchScreen(offlineMode: Boolean, onLog: (SenderScheduleEntry)->Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedBand by rememberSaveable { mutableStateOf("Alle") }
     var languageFilter by rememberSaveable { mutableStateOf("") }
@@ -562,6 +564,7 @@ private fun SenderSearchScreen(offlineMode: Boolean) {
                     Text("Datenquelle: ${entry.source}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     if (entry.remarks.isNotBlank()) Text("Hinweis: ${entry.remarks}", style = MaterialTheme.typography.bodySmall)
                     Text(if (entry.timeUtc.isNotBlank()) "Laut Sendeplan aktiv/geplant – tatsächlicher Empfang nicht garantiert." else "Sendeplan-Eintrag", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    TextButton(onClick = { onLog(entry) }) { Text("＋ Ins Logbuch") }
                 }
             }
         }
@@ -576,7 +579,7 @@ private fun SenderSearchScreen(offlineMode: Boolean) {
 }
 
 @Composable
-private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessage: String, preferenceRevision: Int) {
+private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessage: String, preferenceRevision: Int, onLog: (SenderScheduleEntry)->Unit) {
     val context = LocalContext.current
     val prefs = remember {
         context.getSharedPreferences("kurzwellenfreunde_settings", Context.MODE_PRIVATE)
@@ -824,7 +827,7 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
                 }
             }
             // No display limit: Compose creates only the visible rows.
-            items(selectedBand.entries) { entry -> LiveScheduleCard(entry) }
+            items(selectedBand.entries) { entry -> LiveScheduleCard(entry, onLog) }
         } else {
             item("live-select-hint") {
                 Text("Band wählen, um alle aktuellen Sendungen darin anzuzeigen.",
@@ -873,7 +876,7 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
 }
 
 @Composable
-private fun LiveScheduleCard(entry: SenderScheduleEntry) {
+private fun LiveScheduleCard(entry: SenderScheduleEntry, onLog: (SenderScheduleEntry)->Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -905,6 +908,7 @@ private fun LiveScheduleCard(entry: SenderScheduleEntry) {
             }
             Text("Empfang noch nicht bewertet", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { onLog(entry) }) { Text("＋ Ins Logbuch") }
         }
     }
 }
@@ -929,38 +933,6 @@ private fun PropagationScreen() {
                     Text(item.second)
                     Text("Datenquelle wird noch angebunden", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LogbookScreen() {
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text("Logbuch", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Zwei Arten von Einträgen – ein gemeinsames Funk-Tagebuch.")
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("A · Nur gehört (SWL)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text("Sender, Frequenz, Datum/UTC, Sprache, Betriebsart, SINPO und Empfangsnotizen.")
-                Text("Auch ohne eigenes Rufzeichen nutzbar.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("B · Funkkontakt (QSO)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text("Gegenstation, Rufzeichen, Name, QTH, Datum/UTC, Frequenz, Betriebsart, Rapport und Gesprächsnotizen.")
-                Text("Für Amateurfunk und CB-Funk.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Digitale QSL-Karten", fontWeight = FontWeight.Bold)
-                Text("Eigene Karten gestalten, versenden und empfangene Karten Kontakten zuordnen.")
-                Text("Geplant", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

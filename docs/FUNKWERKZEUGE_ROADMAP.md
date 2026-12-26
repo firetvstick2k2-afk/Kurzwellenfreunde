@@ -16,7 +16,7 @@ Quellen: [ITU-T K.91](https://www.itu.int/epublications/publication/itu-t-k-91-2
 
 ## Nächste Pakete (offen, von Andre bestätigt)
 1. [~] **DX-Radar** (erste Stufe UKW/2 m/70 cm umgesetzt, HF noch offen): freiwillige Benachrichtigung, insbesondere UKW (Tropo/Sporadic-E), zusätzlich 2 m/70 cm und HF. Bestehende Modelle und Beobachtungen strikt unterscheiden; nur aktuelle positive Indizien, keine Meldung bei fehlenden Daten. Bandwahl, Schwelle, Ruhezeiten, Aktualisierungsintervall, Entprellung und nachvollziehbare Zeit/Quelle. Standort ausschließlich gespeichertes QTH, Tropo-Einwilligung und Offline-Modus beachten. Keine Hintergrund-Ortung; Android-Hintergrundarbeit ist zeitlich nicht garantiert. Zuerst zuverlässige lokale Radarauswertung, dann opt-in Hintergrundprüfung mit Systembenachrichtigung.
-2. [ ] **Logbuch**: manuelle SWL-/CB-/AFU-Einträge (Zeit UTC, Frequenz, Modus, Rufzeichen/Sender, RST/SINPO, QTH, Bemerkung); editierbar, löschbar, lokal und exportierbar. Vorschläge aus Sender-/LIVE-Ansicht als Vorausfüllung, keine behaupteten Empfangsbestätigungen. Eigene Rufzeichen aus #99.
+2. [~] **Logbuch** (lokales Grundpaket umgesetzt; Import/QSL/Statistik folgen): manuelle SWL-/CB-/AFU-Einträge (Zeit UTC, Frequenz, Modus, Rufzeichen/Sender, RST/SINPO, QTH, Bemerkung); editierbar, löschbar, lokal und exportierbar. Vorschläge aus Sender-/LIVE-Ansicht als Vorausfüllung, keine behaupteten Empfangsbestätigungen. Eigene Rufzeichen aus #99.
 3. [ ] **QSL-Karten**: aus einem bestätigten eigenen Logbuch-Eintrag, eigene Vorlagen, lokale Vorschau und Export, keine automatische externe Übermittlung.
 4. [ ] **Weltkarte**: gespeichertes QTH, Quellen-Senderstandort und geodätische Entfernung/Richtung; tatsächliche Logbuch-Empfangsverbindung von modellierter Strecke unterscheiden. Kartenanbieter/Lizenz und offline-taugliche Darstellung vorab klären.
 5. [ ] **Senderwecker**: Favorit und Sendeplan auswählen, freiwillige lokale Benachrichtigung vor Beginn, korrekt nach UTC, Wochentagen und Nachtsprung; Terminprüfung bei geändertem Sendeplan. Android-Einschränkungen bei exaktem Alarm beachten.
@@ -28,3 +28,5 @@ Quellen: [ITU-T K.91](https://www.itu.int/epublications/publication/itu-t-k-91-2
 #99 Startautomatik/Rufzeichen von Andre am 26.12. am Gerät bestätigt. Main bleibt unangetastet. Keine manuellen Builds, Actions oder Hardwaretests.
 
 DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RADAR.md). Kein HF-Radar aus nicht lokalen Modellwerten vortäuschen.
+
+#101 erfolgreich (CI 51989710128, native/JVM/APK). SHA-256 c5d08d8a47f75faf23e187c678557e3080fa5a1a0ff1d0010a888fddcfb70d43; echte Benachrichtigungsprüfung steht aus.
