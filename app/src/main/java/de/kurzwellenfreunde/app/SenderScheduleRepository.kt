@@ -389,18 +389,8 @@ internal object SenderScheduleRepository {
         }.toList()
 
 
-    private fun bandFor(frequencyKHz: Double): String {
-        val ranges = listOf(
-            "120m" to (2300.0..2495.0), "90m" to (3200.0..3400.0),
-            "75m" to (3900.0..4000.0), "60m" to (4700.0..5100.0),
-            "49m" to (5900.0..6200.0), "41m" to (7200.0..7600.0),
-            "31m" to (9400.0..9900.0), "25m" to (11600.0..12100.0),
-            "22m" to (13570.0..13870.0), "19m" to (15000.0..15830.0),
-            "16m" to (17480.0..17900.0), "15m" to (18900.0..19020.0),
-            "13m" to (21450.0..21850.0), "11m" to (25600.0..26100.0)
-        )
-        return ranges.firstOrNull { frequencyKHz in it.second }?.first ?: "Andere"
-    }
+    private fun bandFor(frequencyKHz: Double): String =
+        ScheduleFrequencyBands.broadcastName(frequencyKHz)
 
     private fun isCurrentlyOnAir(entry: SenderScheduleEntry): Boolean {
         val now = java.time.LocalTime.now(ZoneOffset.UTC)

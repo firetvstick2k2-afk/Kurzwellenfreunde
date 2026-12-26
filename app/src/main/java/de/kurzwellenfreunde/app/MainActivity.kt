@@ -22,10 +22,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.RssFeed
@@ -457,15 +461,16 @@ private fun LiveOnAirScreen() {
     var locationLabel by rememberSaveable {
         mutableStateOf(
             when (prefs.getString("location_type", "")) {
-                "locator", "gps" -> "Manueller/gespeicherter QTH: ${prefs.getString("location_value", "")}"
-                "postal" -> "Manuelle Postleitzahl: ${prefs.getString("location_value", "")}"
-                else -> "Noch kein Standort hinterlegt"
+                "locator", "gps" -> "QTH: ${prefs.getString("location_value", "")}"
+                "postal" -> "PLZ: ${prefs.getString("location_value", "")}"
+                else -> "QTH: —"
             }
         )
     }
     var locationMessage by rememberSaveable { mutableStateOf("Standort wird beim Öffnen geprüft.") }
     var gpsPending by remember { mutableStateOf(false) }
     var locationRevision by remember { mutableStateOf(0) }
+    var refreshRevision by remember { mutableStateOf(0) }
 
     fun refreshGpsLocation() {
         if (gpsPending) return
@@ -484,7 +489,7 @@ private fun LiveOnAirScreen() {
                     .putString("location_latitude", location.latitude.toString())
                     .putString("location_longitude", location.longitude.toString())
                     .apply()
-                locationLabel = "Aktueller GPS-QTH: $grid"
+                locationLabel = "QTH: $grid"
                 locationMessage = "Standort einmalig aktualisiert und als aktiver QTH gespeichert. Keine Hintergrund-Ortung."
             }
             // Publish the completed GPS fix (or failure) only after preferences are saved.
@@ -504,9 +509,9 @@ private fun LiveOnAirScreen() {
         } else {
             locationMessage = "GPS nicht freigegeben. Du kannst weiterhin einen Maidenhead-Locator oder eine PLZ verwenden."
             locationLabel = when (prefs.getString("location_type", "")) {
-                "locator", "gps" -> "Gespeicherter QTH: ${prefs.getString("location_value", "")}"
-                "postal" -> "Manuelle Postleitzahl: ${prefs.getString("location_value", "")}"
-                else -> "Noch kein manueller Standort hinterlegt"
+                "locator", "gps" -> "QTH: ${prefs.getString("location_value", "")}"
+                "postal" -> "PLZ: ${prefs.getString("location_value", "")}"
+                else -> "QTH: —"
             }
         }
     }
@@ -515,23 +520,28 @@ private fun LiveOnAirScreen() {
     var scheduledCount by remember { mutableStateOf<Int?>(null) }
     var liveEntries by remember { mutableStateOf<List<SenderScheduleEntry>>(emptyList()) }
     var sourceLabel by rememberSaveable { mutableStateOf("Sendeplandaten werden geladen") }
-    var status by rememberSaveable { mutableStateOf("Prüfe aktuelle Sendezeiten und verfügbare Ausbreitungsdaten …") }
+    var status by remember { mutableStateOf("") }
     var spaceWeather by remember { mutableStateOf<SpaceWeatherSnapshot?>(null) }
     var hfcastForecasts by remember { mutableStateOf<List<HfcastPathForecast>>(emptyList()) }
-    var hfcastForecastStatus by rememberSaveable { mutableStateOf("Persönliche HFcast-Prognose wird vorbereitet.") }
+    var hfcastForecastStatus by remember { mutableStateOf("Persönliche HFcast-Prognose wird vorbereitet.") }
+    var selectedBandId by rememberSaveable { mutableStateOf<String?>(null) }
+    var bandsExpanded by rememberSaveable { mutableStateOf(false) }
+    var forecastExpanded by rememberSaveable { mutableStateOf(false) }
+    var dataDetailsExpanded by rememberSaveable { mutableStateOf(false) }
+    var weatherExpanded by rememberSaveable { mutableStateOf(false) }
+    val groupedEntries = remember(liveEntries) { ScheduleFrequencyBands.groupLive(liveEntries) }
+    val selectedBand = groupedEntries.firstOrNull { it.band.id == selectedBandId }
 
     suspend fun refreshSchedule() {
         if (loading) return
         loading = true
         try {
-            // The complete active schedule drives the forecast; only the UI is limited.
+            // Retain every active schedule row. Band selection only affects the lazy UI.
             val result = SenderScheduleRepository.search(context, "", false, limitResults = false)
-            liveEntries = result.entries.take(250)
+            liveEntries = result.entries
             scheduledCount = result.entries.size
             sourceLabel = result.source
-            status = if (result.entries.isEmpty()) result.message else
-                "${result.entries.size} Sendungen sind laut Sendeplan aktuell aktiv. " +
-                    "Die persönliche HFcast-Prognose wird separat darunter angezeigt; Sendeplan-Treffer sind keine bestätigten Live-Signale."
+            status = if (result.entries.isEmpty()) result.message else ""
             spaceWeather = SpaceWeatherRepository.refresh()
             hfcastForecasts = emptyList()
             hfcastForecastStatus = "Persönliche HFcast-Prognose wird berechnet …"
@@ -571,7 +581,7 @@ private fun LiveOnAirScreen() {
         }
         // A permission callback or late GPS fix restarts the personal forecast immediately.
         // collectLatest cancels and joins the previous refresh instead of overlapping native work.
-        snapshotFlow { Pair(gpsPending, locationRevision) }.collectLatest { (pending, _) ->
+        snapshotFlow { Triple(gpsPending, locationRevision, refreshRevision) }.collectLatest { (pending, _, _) ->
             if (pending) {
                 hfcastForecasts = emptyList()
                 hfcastForecastStatus = "Warte auf den GPS-Standort …"
@@ -623,166 +633,237 @@ private fun LiveOnAirScreen() {
         )
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF102B4C))
-        ) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(9.dp).background(Color(0xFF36D17C), androidx.compose.foundation.shape.CircleShape))
-                    Text("ON AIR", color = Color(0xFF7FFFB1), fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                }
-                Text("LIVE ON AIR", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                Text("Sendungen zur aktuellen UTC-Zeit · automatische Prüfung alle 15 Minuten",
-                    color = Color(0xFFD4E9FF), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(locationLabel, fontWeight = FontWeight.Bold)
-                Text(locationMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!prefs.getBoolean("live_gps_auto_enabled", false)) {
-                    Text("GPS-Automatik ist ausgeschaltet. Standortoptionen findest du unter Mehr → Standort.", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Aktuell laut Sendeplan", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                Text("Letzte Prüfung: $lastUpdate", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text(if (loading) "Prüfe …" else "AUTO", color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold)
-        }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (loading) CircularProgressIndicator()
-                Text(if (scheduledCount == null) "Sendeplan wird geprüft" else "Geplante Sendungen jetzt",
-                    fontWeight = FontWeight.Bold)
-                Text(status)
-                Text("Quelle: $sourceLabel", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    "Dies sind Sendeplan-Treffer, keine bestätigten Live-Signale. Eine Bewertung als „Gut“ oder „Sehr gut“ erscheint erst, wenn Senderstandort und Ausbreitungsdaten zuverlässig vorliegen.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        spaceWeather?.let { weather ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Weltraumwetter · NOAA SWPC", fontWeight = FontWeight.Bold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Solarflux (10,7 cm)", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(weather.solarFlux?.toString() ?: "—", fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("Planetarer Kp-Index", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(weather.kp?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "—",
-                                fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary)
+        item("live-header") {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF102B4C))
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(Modifier.size(9.dp).background(Color(0xFF36D17C), androidx.compose.foundation.shape.CircleShape))
+                        Text("LIVE ON AIR", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold,
+                            color = Color.White, modifier = Modifier.weight(1f))
+                        Text(locationLabel, color = Color(0xFFB8DCFF),
+                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    }
+                    Text(scheduledCount?.let { "$it Sendungen aktuell laut Sendeplan aktiv" }
+                        ?: "Aktive Sendungen werden geladen …", fontWeight = FontWeight.SemiBold)
+                    if (status.isNotBlank()) {
+                        Text(status, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (gpsPending) "GPS wird ermittelt …" else if (loading) "Aktualisiere …" else "Stand: $lastUpdate · AUTO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFD4E9FF), modifier = Modifier.weight(1f))
+                        TextButton(onClick = { dataDetailsExpanded = !dataDetailsExpanded }) {
+                            Text(if (dataDetailsExpanded) "Details −" else "Details +")
                         }
                     }
-                    Text(weather.message, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Globale Indizes – keine individuelle Empfangs- oder Senderprognose.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (dataDetailsExpanded) {
+                        Text("Quelle: $sourceLabel", style = MaterialTheme.typography.bodySmall)
+                        Text(locationMessage, style = MaterialTheme.typography.bodySmall)
+                        if (!prefs.getBoolean("live_gps_auto_enabled", false)) {
+                            Text("GPS-Automatik aus · Mehr → Standort", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("Sendeplan-Treffer sind keine gemessenen Live-Signale. Automatische Prüfung alle 15 Minuten.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Persönliche HFcast-Prognose · Truecast", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text(
-                    hfcastForecastStatus,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                hfcastForecasts.forEach { forecast ->
-                    androidx.compose.material3.HorizontalDivider()
+        item("live-top-five") {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Top 5 stärkste Sender", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                    Text("Empfangsprognose · Truecast", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (hfcastForecasts.isEmpty()) {
+                        Text(hfcastForecastStatus, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     val currentHour = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).hour
-                    val current = forecast.valueAt(currentHour)
-                    Text(
-                        "${forecast.entry.station} · ${String.format(java.util.Locale.US, "%.1f", forecast.entry.frequencyKHz)} kHz",
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        current?.let {
-                            "Jetzt (${currentHour.toString().padStart(2, '0')}:00 UTC): " +
-                                "${String.format(java.util.Locale.US, "%.0f", it.reliability * 100.0)} % Zuverlässigkeit · " +
+                    hfcastForecasts.forEachIndexed { index, forecast ->
+                        androidx.compose.material3.HorizontalDivider()
+                        val current = forecast.valueAt(currentHour)
+                        Row(Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("${index + 1}. ${forecast.entry.station}", fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f))
+                            Text(String.format(java.util.Locale.US, "%.1f kHz", forecast.entry.frequencyKHz),
+                                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text(current?.let {
+                            "${String.format(java.util.Locale.US, "%.0f", it.reliability * 100.0)} % Zuverlässigkeit · " +
                                 "${String.format(java.util.Locale.US, "%.1f", it.snrDb)} dB SNR (6 kHz)"
-                        } ?: "Für die aktuelle UTC-Stunde liegt kein gültiger Modellwert vor.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        forecast.hourlyValues.joinToString("   ") {
-                            "${it.hourUtc.toString().padStart(2, '0')}h " +
-                                "${String.format(java.util.Locale.US, "%.0f", it.reliability * 100.0)}%"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        } ?: "Kein gültiger Modellwert für diese UTC-Stunde.",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (forecastExpanded) {
+                            Text(forecast.hourlyValues.joinToString("   ") {
+                                "${it.hourUtc.toString().padStart(2, '0')}h " +
+                                    "${String.format(java.util.Locale.US, "%.0f", it.reliability * 100.0)}%"
+                            }, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (hfcastForecasts.isNotEmpty()) {
+                        TextButton(onClick = { forecastExpanded = !forecastExpanded }) {
+                            Text(if (forecastExpanded) "24h-Prognose zuklappen" else "24h-Prognose aufklappen")
+                        }
+                    }
+                    if (forecastExpanded) {
+                        Text(hfcastForecastStatus, style = MaterialTheme.typography.labelSmall)
+                        Text("Modellwerte, keine bestätigten Live-Signale. AOKI-Senderkoordinaten und -Leistung; gespeicherter QTH; 6 kHz AM-Bandbreite, 10 dB erforderliches SNR darin; man-made Rauschmodell −150 dBW bei 3 MHz.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                Text(
-                    "Modellwerte, keine bestätigten Live-Signale. Berechnet mit AOKI-Senderkoordinaten und -Leistung sowie deinem gespeicherten QTH. Vorläufige AM-Annahmen: 6 kHz Empfangsbandbreite, 10 dB erforderliches SNR darin; man-made Rauschmodell −150 dBW bei 3 MHz. Keine Messung am Empfänger.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
-        if (liveEntries.isNotEmpty()) {
-            Text("Sendeplan-Treffer · ${liveEntries.size} von ${scheduledCount ?: liveEntries.size}",
-                fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            if ((scheduledCount ?: 0) > liveEntries.size) {
-                Text("Erste 250 nach Frequenz; alle passenden HF-Sender werden unabhängig davon für die Prognose geprüft.",
+        item("live-band-selector") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${scheduledCount ?: 0} aktive Sendungen", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                OutlinedButton(
+                    onClick = { bandsExpanded = !bandsExpanded },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (bandsExpanded) "Band auswählen" else selectedBand?.band?.title ?: "Frequenzband auswählen",
+                            fontWeight = FontWeight.Bold)
+                        selectedBand?.let {
+                            Text("${it.band.rangeLabel} · ${it.entries.size} Sendungen", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Icon(if (bandsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (bandsExpanded) "Bandauswahl zuklappen" else "Bandauswahl aufklappen")
+                }
+                OutlinedButton(
+                    onClick = { refreshRevision += 1 },
+                    enabled = !loading && !gpsPending,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text(if (loading) "Aktualisiere …" else "Aktualisieren")
+                }
+            }
+        }
+        if (bandsExpanded) {
+            items(groupedEntries, key = { "band-${it.band.id}" }) { group ->
+                OutlinedButton(
+                    onClick = {
+                        selectedBandId = group.band.id
+                        bandsExpanded = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(group.band.title, fontWeight = FontWeight.Bold)
+                        Text(group.band.rangeLabel, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(group.entries.size.toString())
+                }
+            }
+        } else if (selectedBand != null) {
+            item("live-band-heading") {
+                Text("${selectedBand.band.title} · ${selectedBand.entries.size} Sendungen",
+                    fontWeight = FontWeight.Bold)
+                if (selectedBand.entries.isEmpty()) {
+                    Text("In diesem Band ist momentan keine Sendung geplant.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            // No display limit: Compose creates only the visible rows.
+            items(selectedBand.entries) { entry -> LiveScheduleCard(entry) }
+        } else {
+            item("live-select-hint") {
+                Text("Band wählen, um alle aktuellen Sendungen darin anzuzeigen.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        liveEntries.forEach { entry ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(entry.station.ifBlank { "Unbekannter Sender" },
-                            fontWeight = FontWeight.Bold, fontSize = 17.sp,
-                            modifier = Modifier.weight(1f))
-                        Text(String.format(java.util.Locale.US, "%.1f kHz", entry.frequencyKHz),
-                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        item("live-space-weather") {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { weatherExpanded = !weatherExpanded }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Weltraumwetter · NOAA SWPC", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Icon(if (weatherExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = if (weatherExpanded) "Weltraumwetter zuklappen" else "Weltraumwetter aufklappen")
                     }
-                    Text("UTC: ${entry.timeUtc}" +
-                        (if (entry.days.isNotBlank()) " · Tage: ${entry.days}" else ""),
-                        style = MaterialTheme.typography.bodySmall)
-                    val details = listOf(
-                        entry.country.takeIf { it.isNotBlank() }?.let { "Land: $it" },
-                        entry.language.takeIf { it.isNotBlank() }?.let { "Sprache: $it" },
-                        entry.target.takeIf { it.isNotBlank() }?.let { "Zielgebiet: $it" },
-                        entry.transmitter.takeIf { it.isNotBlank() }?.let { "Senderstandort: $it" }
-                    ).filterNotNull()
-                    if (details.isNotEmpty()) {
-                        Text(details.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (weatherExpanded) {
+                        val weather = spaceWeather
+                        if (weather == null) {
+                            Text("Noch keine Weltraumwetterdaten verfügbar.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Solarflux (10,7 cm)", style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(weather.solarFlux?.toString() ?: "—", fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text("Planetarer Kp-Index", style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(weather.kp?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "—",
+                                        fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            Text(weather.message, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Globale Indizes – keine individuelle Empfangs- oder Senderprognose.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    Text("Empfang noch nicht bewertet", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveScheduleCard(entry: SenderScheduleEntry) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(entry.station.ifBlank { "Unbekannter Sender" },
+                    fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                    modifier = Modifier.weight(1f))
+                Text(String.format(java.util.Locale.US, "%.1f kHz", entry.frequencyKHz),
+                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            }
+            Text("UTC: ${entry.timeUtc}" +
+                (if (entry.days.isNotBlank()) " · Tage: ${entry.days}" else ""),
+                style = MaterialTheme.typography.bodySmall)
+            val details = listOf(
+                entry.country.takeIf { it.isNotBlank() }?.let { "Land: $it" },
+                entry.language.takeIf { it.isNotBlank() }?.let { "Sprache: $it" },
+                entry.target.takeIf { it.isNotBlank() }?.let { "Zielgebiet: $it" },
+                entry.transmitter.takeIf { it.isNotBlank() }?.let { "Senderstandort: $it" }
+            ).filterNotNull()
+            if (details.isNotEmpty()) {
+                Text(details.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("Empfang noch nicht bewertet", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
