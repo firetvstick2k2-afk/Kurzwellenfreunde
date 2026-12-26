@@ -70,7 +70,7 @@ private fun openTefPort(port:Int,network:Network?):Pair<DatagramSocket,Boolean>{
 }
 
 @Composable
-internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,actionLabel:String="Live-Daten in Entwurf übernehmen",onUse:(TefTelemetry)->Unit){
+internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,actionLabel:String="Live-Daten in Entwurf übernehmen",onObservation:(TefTelemetry?)->Unit={},onUse:(TefTelemetry)->Unit){
     val context=LocalContext.current
     val prefs=remember{context.getSharedPreferences("tef_live",Context.MODE_PRIVATE)}
     var ip by rememberSaveable{mutableStateOf(prefs.getString("ip","").orEmpty())}
@@ -81,6 +81,8 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
     var snapshot by remember{mutableStateOf<FreshTef?>(null)}
     var status by remember{mutableStateOf(TefStatus())}
     var error by remember{mutableStateOf("")}
+    val observation by rememberUpdatedState(onObservation)
+    LaunchedEffect(snapshot){observation(snapshot?.data)}
     val owner=context as? LifecycleOwner
     DisposableEffect(owner){
         val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP){active=false;snapshot=null}}

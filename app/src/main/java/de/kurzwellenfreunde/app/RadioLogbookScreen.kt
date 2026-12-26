@@ -35,7 +35,7 @@ private val RadioDraftSaver = listSaver<RadioLogDraft,String>(
 )
 
 @Composable
-internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, tefPrefill:TefTelemetry?=null, onPrefillConsumed: () -> Unit) {
+internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, tefPrefill:TefLogSelection?=null, onPrefillConsumed: () -> Unit) {
     val context = LocalContext.current
     val repo = remember { LogbookRepository.get(context) }
     val prefs = remember { context.getSharedPreferences("kurzwellenfreunde_settings",android.content.Context.MODE_PRIVATE) }
@@ -67,7 +67,11 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, tefPrefill:TefTel
 
     LaunchedEffect(prefill,tefPrefill) {
         if(tefPrefill!=null){
-            draft=newDraft("UKW-DX").withTefTelemetry(tefPrefill)
+            draft=newDraft("UKW-DX").withTefTelemetry(tefPrefill.telemetry).let{draft->
+                tefPrefill.station?.let{s->draft.copy(station=s.station,site=s.site,country=s.country,
+                    otherQth=Maidenhead.fromCoordinates(s.point.latitude,s.point.longitude),
+                    txLat=s.point.latitude.toString(),txLon=s.point.longitude.toString(),notes="Mastquelle: "+s.source)}?:draft
+            }
             typeFilter="UKW-DX";editing=true;receivedPrefill=false;receivedTefPrefill=true;error=""
             onPrefillConsumed()
         }else if(prefill != null) {

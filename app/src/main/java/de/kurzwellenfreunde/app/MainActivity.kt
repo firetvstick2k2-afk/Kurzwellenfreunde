@@ -158,7 +158,7 @@ private fun KurzwellenfreundeApp() {
     }
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     var logPrefill by remember { mutableStateOf<SenderScheduleEntry?>(null) }
-    var tefPrefill by remember { mutableStateOf<TefTelemetry?>(null) }
+    var tefPrefill by remember { mutableStateOf<TefLogSelection?>(null) }
     val openLog: (SenderScheduleEntry) -> Unit = { entry -> tefPrefill=null; logPrefill = entry; selectedTab = AppTab.LOGBOOK }
     val context = LocalContext.current
     val preferences = remember {
@@ -379,7 +379,7 @@ private fun KurzwellenfreundeApp() {
                 AppTab.LOGBOOK -> RadioLogbookScreen(logPrefill,tefPrefill) { logPrefill = null;tefPrefill=null }
                 AppTab.TEF -> TefDxScreen(preferences.getString("location_value","").orEmpty().takeIf{
                     preferences.getString("location_type","") in listOf("gps","locator")
-                }.orEmpty(),onLog={telemetry->logPrefill=null;tefPrefill=telemetry;selectedTab=AppTab.LOGBOOK})
+                }.orEmpty(),onLog={selection->logPrefill=null;tefPrefill=selection;selectedTab=AppTab.LOGBOOK})
                 AppTab.ANTENNA -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Antenne",fontSize=26.sp,fontWeight=FontWeight.Bold)

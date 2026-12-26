@@ -50,3 +50,5 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 
 - [x] #111 CI und TEF6686-Hotspot-Gerätetest bestätigt: 36 Pakete, 0 unbekannt; Frequenz, PI, PS und Pegel korrekt dargestellt.
 - [~] #112 eigener TEF DX-Logger-Reiter plus gleichmäßig zentrierte Navigation; CI/Gerätetest offen. Karte, Senderkandidaten, später TEF-/ATS-Mini-Fernsteuerung und gemeinsames Log geplant (siehe UKW_DX_LOG.md).
+
+- [~] #113 lokaler Senderkatalog/PI-Kandidaten/Karte mit einzeln recherchiertem Münster-Testbeleg, Import & manuelle Auswahl; automatische CI und Gerätetest offen. FMLIST-Anfrage von Andre am 26.12. versandt, Antwort offen.
