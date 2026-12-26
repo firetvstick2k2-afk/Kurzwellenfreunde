@@ -31,3 +31,7 @@ Für Sender- und Sendeplandaten werden geeignete Quellen wie EiBi, AOKI und HFCC
 
 Die ARM64-Native-Library wird im Android-CI-Build mitgebaut und paketiert. Unter **Mehr → HFcast · Native Engine** kann geprüft werden, ob die Bibliothek geladen wurde und ob die Engine-Version über JNI abgefragt werden kann. Dieser Diagnosepunkt bestätigt ausschließlich das Laden der nativen Brücke; er aktiviert noch keine Empfangs- oder Ausbreitungsprognose.
 
+
+
+## UKW-/VHF-/UHF-DX
+Im HF-Bandmonitor auf den letzten beiden Seiten: echte europäische WSPR-Meldungen für 2 m (144–146 MHz) und 70 cm (430–440 MHz), Sporadic-E-Indizien für 2 m und UKW (87,5–108 MHz) sowie optionale regionale Tropo-Prognosen aus Wetterprofilen. Für Tropo zuerst QTH unter Mehr → Standort speichern und den Schalter auf der DX-Seite einschalten; nur auf ganze Grad gerundete Koordinaten gehen an Open-Meteo. Keine zusätzliche GPS-Abfrage, keine Hintergrund-Ortung. Quellen und Zeitstempel werden angezeigt. Modellwerte und Empfangsmeldungen Dritter sind keine Empfangsgarantie am eigenen Standort. Kostenloser, nichtkommerzieller Gebrauch der Datenquellen vorausgesetzt.

@@ -25,3 +25,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## VHF / UHF / UKW DX data
+- WSPR.live / WSPRnet, https://wspr.live/ — noncommercial free-access research/projects only; aggregated six-hour European spot counts, not guaranteed propagation.
+- Andrew Rodland KC2G, GIRO participating ionosondes and INGV/eSWua, https://prop.kc2g.com/acknowledgments/ — live ionosonde soundings; derived illustrative 2000-km Es MUF estimates; noncommercial use with attribution; source credits retained.
+- Open-Meteo (https://open-meteo.com/), weather model data CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); free API noncommercial, see https://open-meteo.com/en/terms. Derived radio refractivity and gradients are our calculations, not a forecast supplied by Open-Meteo.
+- Scientific references: ITU-R P.453-14 https://www.itu.int/rec/R-REC-P.453/en and ANFR PROPEX https://data.anfr.fr/propex_documentation_en.

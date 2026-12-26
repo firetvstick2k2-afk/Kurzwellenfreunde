@@ -48,8 +48,8 @@ private val openingBands = listOf(
     OpeningBand("15m Band (BC)","SWL ~",18900,19100), OpeningBand("15m Band (AFU)","AFU",21000,21500,15),
     OpeningBand("13m Band","SWL ~",21500,21900), OpeningBand("12m Band","AFU",24800,25000,12),
     OpeningBand("11m Band","CB ~",25600,26100), OpeningBand("10m Band","AFU",28000,29700,10),
-    OpeningBand("2m Band","DX-AKT",144000,146000), OpeningBand("70cm Band","DX-AKT",430000,440000),
-    OpeningBand("UKW / FM","2m ~",64000,108000)
+    OpeningBand("2m Band","VHF",144000,146000), OpeningBand("70cm Band","UHF",430000,440000),
+    OpeningBand("UKW / FM","DX",87500,108000)
 )
 
 private class BandOpeningRepository(context:Context) {
@@ -132,7 +132,6 @@ private class BandOpeningRepository(context:Context) {
         rows[24]=OpeningRow(between(rows[25].day,rows[23].day),between(rows[25].night,rows[23].night))
         require(matched>0){"No rated HF bands"}
         updateWspr(rows)
-        updateVhf(rows)
         return OpeningSnapshot(rows,updated,true,age>=7200,false,false,"Daten aktuell")
     }
 
@@ -145,23 +144,6 @@ private class BandOpeningRepository(context:Context) {
                 val s=if(x.optInt("spots")>0){if(x.optInt("receivers")>=3&&x.optInt("max_km")>=500)OpeningStatus.GOOD else OpeningStatus.FAIR}else OpeningStatus.UNKNOWN
                 when(x.optInt("band")){-1->rows[0]=OpeningRow(s,s);0->for(n in 1..3)rows[n]=OpeningRow(s,s)}
             }
-        }catch(e:Exception){}
-    }
-
-    private fun updateVhf(rows:MutableList<OpeningRow>){
-        val base="https://skeds.sq3swg.com/api/v1/public/"
-        try{
-            val p=JSONObject(get(base+"propagation",32768)).optJSONObject("europe")?.optJSONObject("highest")
-            val muf=p?.optDouble("esMuf",0.0)?:0.0
-            val spots=JSONObject(get(base+"spots?band=144&hours=6&limit=30",32768)).optJSONArray("spots")?.length()?:0
-            val s=when{muf>=144||spots>=3->OpeningStatus.GOOD;spots>0->OpeningStatus.FAIR;else->OpeningStatus.UNKNOWN}
-            rows[26]=OpeningRow(s,s)
-            rows[28]=rows[26] // FM estimate intentionally mirrors 2m Sporadic-E.
-        }catch(e:Exception){}
-        try{
-            val spots=JSONObject(get(base+"spots?band=432&hours=6&limit=30",32768)).optJSONArray("spots")?.length()?:0
-            val s=when{spots>=3->OpeningStatus.GOOD;spots>0->OpeningStatus.FAIR;else->OpeningStatus.UNKNOWN}
-            rows[27]=OpeningRow(s,s)
         }catch(e:Exception){}
     }
 
@@ -184,9 +166,13 @@ fun BandOpeningMonitorScreen(offlineMode:Boolean){
     val repo=remember{BandOpeningRepository(context.applicationContext)}
     var page by remember{mutableIntStateOf(0)}
     val s=repo.state
+    val isVhfPage = page >= 13
     DisposableEffect(repo){onDispose{repo.close()}}
     LaunchedEffect(offlineMode){repo.refresh(offlineMode)}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        if (isVhfPage) {
+            VhfDxPanel(page == 14, offlineMode)
+        } else {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
             Column{Text("HF BANDMONITOR",fontSize=23.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary);Text("Ausbreitung · Tag und Nacht",style=MaterialTheme.typography.bodySmall)}
             OutlinedButton(onClick={repo.refresh(offlineMode)},enabled=!s.fetching&&!offlineMode){Icon(Icons.Filled.Refresh,contentDescription="Aktualisieren")}
@@ -217,13 +203,16 @@ fun BandOpeningMonitorScreen(offlineMode:Boolean){
                 }
             }
         }
+        }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
             OutlinedButton(onClick={page=(page-1+15)%15}){Text("Zurück")}
             Text("${page+1} / 15",fontWeight=FontWeight.Bold)
             Button(onClick={page=(page+1)%15}){Text("Weiter")}
         }
-        Text(if(offlineMode)"Offline · gespeicherter Stand" else if(s.stale)"Daten möglicherweise veraltet" else "Quelle aktualisiert: ${s.updated}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
-        Text("~ kennzeichnet abgeleitete Bandwerte, keine direkte Messung.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
+        if (!isVhfPage) {
+            Text(if(offlineMode)"Offline · gespeicherter Stand" else if(s.stale)"Daten möglicherweise veraltet" else "Quelle aktualisiert: ${s.updated}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
+            Text("~ kennzeichnet abgeleitete Bandwerte, keine direkte Messung.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
+        }
     }
 }
 private fun label(s:OpeningStatus)=when(s){OpeningStatus.GOOD->"Gut";OpeningStatus.FAIR->"Mittel";OpeningStatus.POOR->"Schwach";OpeningStatus.UNKNOWN->"Keine Daten"}
