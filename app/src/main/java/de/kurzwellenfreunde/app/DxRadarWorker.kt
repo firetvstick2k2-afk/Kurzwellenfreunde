@@ -110,14 +110,15 @@ internal object DxRadarRuntime {
         if (config.offline || (!manual && (!config.enabled || !DxRadarScheduler.permissionGranted(context)))) return@withLock
         val repo = VhfDxRepository(context)
         val region = repo.region()
-        fun status(message: String) {
-            state.edit().putString("last_status", message).putString("last_check", Instant.now().toString()).apply()
+        fun status(message: String, tropoDetail: String = "", esDetail: String = "") {
+            state.edit().putString("last_status", message).putString("last_check", Instant.now().toString())
+                .putString("last_tropo_detail",tropoDetail).putString("last_es_detail",esDetail).apply()
         }
         if (region == null) { status("Kein QTH gespeichert · keine regionale Prüfung."); return@withLock }
         if (config.bands.isEmpty()) { status("Keine Bänder ausgewählt."); return@withLock }
         val weatherEnabled = repo.enabled()
         if (!weatherEnabled && config.bands == setOf(432)) {
-            status("Für 70 cm zuerst die regionale Tropo-Prognose im Bandmonitor aktivieren.")
+            status("Für 70 cm zuerst die regionale Tropo-Prognose aktivieren.","Tropo: ausgeschaltet","Sporadic-E: nicht für 70 cm ausgewertet")
             return@withLock
         }
         val snapshot = repo.refresh(false, region, weatherEnabled, force = manual, includeWspr = false)
@@ -135,7 +136,25 @@ internal object DxRadarRuntime {
             positive.isEmpty() -> "Keine Hinweise oberhalb deiner Meldeschwelle."
             else -> positive.joinToString(" · ") { "${it.band.title} ${it.mechanism}: ${if(it.level == DxPotential.HIGH) "stark" else "erhöht"}" }
         }
-        status(info + if (quiet) " · Ruhezeit" else "")
+        fun stamp(source: DxSource<*>): String = source.time?.let { " · Abruf $it" }.orEmpty()
+        val tropoDetail = if (!weatherEnabled) "Tropo: ausgeschaltet"
+            else {
+                val t = snapshot.tropo.data?.now
+                val label = when(t?.potential) {
+                    DxPotential.HIGH -> "stark"
+                    DxPotential.ELEVATED -> "erhöht"
+                    DxPotential.NORMAL -> "normal"
+                    else -> "kein aktuelles Höhenmodell"
+                }
+                "Tropo: $label" + t?.let { " · %.0f N/km".format(java.util.Locale.GERMANY,it.gradient) }.orEmpty() +
+                    snapshot.tropo.note.takeIf{it.isNotBlank()}?.let { " · $it" }.orEmpty() + stamp(snapshot.tropo)
+            }
+        val es = snapshot.es.data
+        val esDetail = if (432 in config.bands && config.bands.size == 1) "Sporadic-E: nicht für 70 cm ausgewertet"
+            else "Sporadic-E: " + (es?.maxMufMHz?.let { "%.1f MHz Referenz-MUF · ${es?.stationCount ?: 0} Ionosonden".format(java.util.Locale.GERMANY,it) }
+                ?: "keine frischen gültigen regionalen foEs-Werte") +
+                snapshot.es.note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() + stamp(snapshot.es)
+        status(info + if (quiet) " · Ruhezeit" else "",tropoDetail,esDetail)
         if (!config.enabled || !DxRadarScheduler.permissionGranted(context)) return@withLock
 
         // Region changes must not inherit another QTH's positive latches.

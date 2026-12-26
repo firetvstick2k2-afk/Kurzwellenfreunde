@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.RssFeed
@@ -79,6 +82,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -133,7 +137,7 @@ private fun KurzwellenfreundeTheme(content: @Composable () -> Unit) {
 
 private enum class AppTab(val label: String) {
     HOME("Start"), BAND_MONITOR("HF"), LIVE("LIVE"), SEARCH("Sender"),
-    LOGBOOK("Logbuch"), MORE("Mehr")
+    LOGBOOK("Logbuch"), ANTENNA("Antenne"), MORE("Mehr")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -284,21 +288,41 @@ private fun KurzwellenfreundeApp() {
         },
         bottomBar = {
             NavigationBar {
-                AppTab.entries.forEach { tab ->
-                    val icon = when (tab) {
-                        AppTab.HOME -> Icons.Filled.Home
-                        AppTab.SEARCH -> Icons.Filled.Search
-                        AppTab.BAND_MONITOR -> Icons.Filled.Public
-                        AppTab.LIVE -> Icons.Filled.RssFeed
-                        AppTab.LOGBOOK -> Icons.Filled.MenuBook
-                        AppTab.MORE -> Icons.Filled.Settings
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val itemWidth = maxOf(58.dp, maxWidth / AppTab.entries.size.toFloat())
+                    val navScroll = rememberScrollState()
+                    val density = LocalDensity.current
+                    val itemPx = with(density) { itemWidth.roundToPx() }
+                    val viewportPx = with(density) { maxWidth.roundToPx() }
+                    LaunchedEffect(selectedTab,itemPx,viewportPx) {
+                        val left = selectedTab.ordinal * itemPx
+                        val right = left + itemPx
+                        val target = when {
+                            left < navScroll.value -> left
+                            right > navScroll.value + viewportPx -> right - viewportPx
+                            else -> navScroll.value
+                        }
+                        if (target != navScroll.value) navScroll.animateScrollTo(target.coerceIn(0,navScroll.maxValue))
                     }
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        icon = { Icon(icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
-                    )
+                    Row(Modifier.fillMaxWidth().horizontalScroll(navScroll)) {
+                        AppTab.entries.forEach { tab ->
+                            val icon = when (tab) {
+                                AppTab.HOME -> Icons.Filled.Home
+                                AppTab.SEARCH -> Icons.Filled.Search
+                                AppTab.BAND_MONITOR -> Icons.Filled.Public
+                                AppTab.LIVE -> Icons.Filled.RssFeed
+                                AppTab.LOGBOOK -> Icons.Filled.MenuBook
+                                AppTab.ANTENNA -> Icons.Filled.Build
+                                AppTab.MORE -> Icons.Filled.Settings
+                            }
+                            Row(Modifier.width(itemWidth)) {
+                                NavigationBarItem(selected = selectedTab == tab,
+                                    onClick = { selectedTab = tab },
+                                    icon = { Icon(icon, contentDescription = tab.label) },
+                                    label = { Text(tab.label, maxLines = 1) })
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -317,7 +341,12 @@ private fun KurzwellenfreundeApp() {
                 AppTab.LIVE -> LiveOnAirScreen(offlineMode, gpsPending, gpsMessage, revision, openLog)
                 AppTab.BAND_MONITOR -> BandOpeningMonitorScreen(offlineMode, bandRepo)
                 AppTab.LOGBOOK -> RadioLogbookScreen(logPrefill) { logPrefill = null }
-                AppTab.MORE -> MoreScreen(offlineMode, startupMessage, onRefreshAll = { manualStartupRevision++ }) {
+                AppTab.ANTENNA -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Antenne",fontSize=26.sp,fontWeight=FontWeight.Bold)
+                    AntennaCalculatorCard(initiallyExpanded = true)
+                }
+                AppTab.MORE -> MoreScreen(offlineMode, startupMessage, onRefreshAll = { manualStartupRevision++ }, onOpenLogbook = { selectedTab = AppTab.LOGBOOK }) {
                     offlineMode = it
                     preferences.edit().putBoolean("offline_mode", it).apply()
                 }
@@ -939,7 +968,7 @@ private fun PropagationScreen() {
 }
 
 @Composable
-private fun MoreScreen(offlineMode: Boolean, startupMessage: String, onRefreshAll: () -> Unit, onOfflineModeChanged: (Boolean) -> Unit) {
+private fun MoreScreen(offlineMode: Boolean, startupMessage: String, onRefreshAll: () -> Unit, onOpenLogbook: () -> Unit, onOfflineModeChanged: (Boolean) -> Unit) {
     var downloadStatus by rememberSaveable { mutableStateOf("") }
     var isDownloading by rememberSaveable { mutableStateOf(false) }
     var hfccDownloadStatus by rememberSaveable { mutableStateOf("") }
@@ -963,7 +992,6 @@ private fun MoreScreen(offlineMode: Boolean, startupMessage: String, onRefreshAl
         Text("Mehr", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("Einstellungen und weitere Funkwerkzeuge.")
         DxRadarCard(offlineMode)
-        AntennaCalculatorCard()
         var hfcastStatus by rememberSaveable { mutableStateOf("Native HFcast wird geprüft …") }
         var hfcastProbeStatus by rememberSaveable { mutableStateOf("JNI-Aufruf noch nicht getestet.") }
         LaunchedEffect(Unit) {
@@ -1178,10 +1206,16 @@ private fun MoreScreen(offlineMode: Boolean, startupMessage: String, onRefreshAl
                 }
             }
         }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("QSL-Karten", fontWeight = FontWeight.Bold)
+                Text("Digitale Empfangs- und Funkbestätigungskarten aus deinem Logbuch.")
+                OutlinedButton(onClick=onOpenLogbook,modifier=Modifier.fillMaxWidth()){Text("Logbuch öffnen")}
+            }
+        }
         listOf(
             "Bandplan" to "Frequenzbereiche und Funkdienste",
-            "Kontakte" to "CB- und Amateurfunk-Kontakte verwalten",
-            "QSL-Karten" to "Digitale Empfangs- und Funkbestätigungskarten"
+            "Kontakte" to "CB- und Amateurfunk-Kontakte verwalten"
         ).forEach { item ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

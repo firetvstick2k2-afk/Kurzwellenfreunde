@@ -47,6 +47,9 @@ internal fun DxRadarCard(offlineMode: Boolean) {
         if (!allowed) error = "Benachrichtigungen nicht erlaubt. Du kannst weiterhin manuell prüfen."
     }
     val lastStatus = remember(stateRevision) { state.getString("last_status", "Noch keine regionale Prüfung.").orEmpty() }
+    val lastTropo = remember(stateRevision){state.getString("last_tropo_detail","").orEmpty()}
+    val lastEs = remember(stateRevision){state.getString("last_es_detail","").orEmpty()}
+    val tropoEnabled = remember(revision){prefs.getBoolean("vhf_tropo_enabled",false)}
     val checkedAt = remember(stateRevision) {
         state.getString("last_check", null)?.let { time ->
             runCatching { Instant.parse(time).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm")) }.getOrNull()
@@ -85,6 +88,13 @@ internal fun DxRadarCard(offlineMode: Boolean) {
                     TextButton(onClick = {
                         context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))
                     }) { Text("Android-Benachrichtigungen einstellen") }
+                }
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Regionale Tropo-Prognose",fontWeight=FontWeight.Bold)
+                        Text("Open-Meteo: nur grob gerundeter gespeicherter QTH.",style=MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked=tropoEnabled,onCheckedChange={VhfDxRepository(context.applicationContext).setEnabled(it)})
                 }
                 Text("Bänder",fontWeight=FontWeight.Bold)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -136,6 +146,10 @@ internal fun DxRadarCard(offlineMode: Boolean) {
                 Text(checkedAt?.let { "Letzte Prüfung: $it" } ?: "Noch nicht geprüft",style=MaterialTheme.typography.labelSmall,
                     color=MaterialTheme.colorScheme.primary)
                 Text(lastStatus,style=MaterialTheme.typography.bodyMedium)
+                if(lastTropo.isNotBlank()) Text(lastTropo,style=MaterialTheme.typography.bodySmall)
+                if(lastEs.isNotBlank()) Text(lastEs,style=MaterialTheme.typography.bodySmall)
+                if(!tropoEnabled) Text("Tropo ist aktuell ausgeschaltet. Für UKW-DX und 70 cm bei Bedarf oben aktivieren.",
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
                 OutlinedButton(enabled=!offlineMode && !busy,onClick={
                     busy=true;error=""
                     scope.launch {

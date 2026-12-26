@@ -161,7 +161,7 @@ internal class VhfDxRepository(context: Context) {
             if (raw != null && age in 0..maxAge) {
                 try { return DxSource(parse(raw), Instant.ofEpochSecond(storedAt), note) } catch (_: Exception) {}
             }
-            return DxSource(null, note = if (raw != null && age > maxAge) "Daten veraltet." else note)
+            return DxSource(null, note = if (raw != null && age > maxAge) "Daten veraltet · $note" else note)
         }
         if (offline) return cached("Offline · gespeicherter Stand")
         if (raw != null && age in 0L until minAge) return cached("Zwischengespeichert")
@@ -175,15 +175,20 @@ internal class VhfDxRepository(context: Context) {
             DxSource(parsed, now)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            cached("Abruf fehlgeschlagen · letzter brauchbarer Stand")
+        } catch (error: Exception) {
+            val reason = when(error) {
+                is java.net.SocketTimeoutException -> "Zeitüberschreitung"
+                is java.net.UnknownHostException -> "DNS/Netzwerk"
+                else -> error.message?.takeIf { it.matches(Regex("HTTP [0-9]{3}")) } ?: error.javaClass.simpleName
+            }
+            cached("Abruf fehlgeschlagen ($reason) · letzter brauchbarer Stand")
         }
     }
 
     private fun get(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 8000
-        c.readTimeout = 10000
+        c.connectTimeout = 10000
+        c.readTimeout = 15000
         c.setRequestProperty("Accept", "application/json")
         c.setRequestProperty("User-Agent", "Kurzwellenfreunde/1.0 (+https://github.com/firetvstick2k2-afk/Kurzwellenfreunde)")
         try {

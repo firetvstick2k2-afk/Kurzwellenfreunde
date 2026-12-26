@@ -55,6 +55,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
     var message by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<RadioLogEntry?>(null) }
+    var qslId by rememberSaveable { mutableStateOf<Long?>(null) }
     val scope=rememberCoroutineScope()
 
     LaunchedEffect(prefill) {
@@ -82,6 +83,8 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
         }
     }
 
+    val qslEntry=entries.firstOrNull{it.id==qslId}
+    if(qslEntry!=null){QslCardScreen(qslEntry){qslId=null};return}
     if(editing) {
         BackHandler(enabled=!busy){editing=false;error=""}
         RadioLogEditor(draft=draft,onChange={draft=it},busy=busy,
@@ -157,14 +160,15 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
                     val details=listOf(entry.country,entry.site,entry.otherQth,entry.report).filter{it.isNotBlank()}
                     if(details.isNotEmpty()) Text(details.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
                     if(entry.notes.isNotBlank())Text(entry.notes.take(160)+if(entry.notes.length>160)" …" else "",style=MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        TextButton(enabled=!busy,onClick={qslId=entry.id}){Text("QSL-Karte")}
                         TextButton(enabled=!busy,onClick={draft=RadioLogDraft.from(entry);editing=true;receivedPrefill=false;error=""}){Text("Bearbeiten")}
                         TextButton(enabled=!busy,onClick={deleteTarget=entry}){Text("Löschen")}
                     }
                 }
             }
         }
-        item("qsl_hint"){Text("Digitale QSL-Karten folgen als eigener Schritt.",style=MaterialTheme.typography.bodySmall)}
+        item("qsl_hint"){Text("QSL-Karte am gewünschten Logbucheintrag öffnen · lokal speichern oder selbst teilen.",style=MaterialTheme.typography.bodySmall)}
     }
 }
 

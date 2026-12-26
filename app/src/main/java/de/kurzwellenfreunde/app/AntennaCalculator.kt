@@ -19,8 +19,8 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 
 @Composable
-internal fun AntennaCalculatorCard() {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+internal fun AntennaCalculatorCard(initiallyExpanded: Boolean = false) {
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     var byWire by rememberSaveable { mutableStateOf(false) }
     var khz by rememberSaveable { mutableStateOf(true) }
     var frequency by rememberSaveable { mutableStateOf("6000") }

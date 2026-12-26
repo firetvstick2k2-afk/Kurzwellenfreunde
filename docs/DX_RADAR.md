@@ -16,3 +16,6 @@
 - [ ] Optional später Richtungs-/Wegprognose statt rein regionalem Wetterprofil, echte aktuelle lokale UKW-Meldungen nur mit funktionierender autorisierter Quelle. Keine Garantie für Empfang.
 
 Quellen: [Android WorkManager Versionen](https://developer.android.com/jetpack/androidx/releases/work), [Periodische Arbeit](https://developer.android.com/reference/androidx/work/PeriodicWorkRequest), [Benachrichtigungsfreigabe](https://developer.android.com/develop/ui/compose/notifications/notification-permission), Datenquellen und deren Grenzen in [VHF_UHF_UKW_DX.md](VHF_UHF_UKW_DX.md).
+
+## Gerätefeedback 26.12., 19:40 MEZ
+Andre hat das Radar aktiviert; letzte Prüfung sichtbar, aber „Keine frischen regionalen Indikatoren“. Direkter Quellabgleich mit einem generischen Raster 52°/8°: Open-Meteo HTTP 200, aktuelles 18:00-UTC-Profil vorhanden, stärkster berechenbarer Gradient rund −109 N/km (erhöht). KC2G/GIRO HTTP 200 mit 22 Soundings, davon keine regionalen gültigen foEs-Werte gemäß Filter. Kein Nachweis der Werte auf Andres Gerät. [x] Tropo-Schalter jetzt direkt im Radar (gleiche Einwilligung), Quellstatus einzeln mit Abrufzeit und Fehlerhinweisen; HTTP-Verbindungs-/Lesefristen auf 10/15 s. Manuell erneut prüfbar; keine positive Meldung erfunden oder Schwellen abgesenkt. [ ] Gerätetest mit beiden Quellen.

@@ -14,3 +14,5 @@
 - [ ] Export/Import für Wiederherstellung (CSV ist in dieser Stufe nur Export), optionale ADIF-Interoperabilität mit Version/Formatvalidierung.
 - [ ] QSL-Vorlage/Export aus bestätigtem lokalem Eintrag, danach DX-Statistik und Kartenentfernung bei belegten Standorten. Keine Daten an Dritte ohne Nutzeraktion.
 
+
+#102 CI 51990451265 erfolgreich; native und JVM-Prüfungen sowie APK-Veröffentlichung verifiziert. SHA-256 8796cb751f6c70f161d352bbfe4e16b5f2fc472e4ff6a1444f94ffaebcbd7da8. Gerätetest weiterhin offen.
