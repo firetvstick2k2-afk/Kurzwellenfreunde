@@ -56,7 +56,8 @@ internal data class RadioLogDraft(
                 time=now.format(DateTimeFormatter.ofPattern("HH:mm")),
                 frequency=schedule?.frequencyKHz?.let { String.format(Locale.US,"%.3f",it).trimEnd('0').trimEnd('.') }.orEmpty(),
                 station=schedule?.station.orEmpty(),mode=if(type=="CB")"FM" else if(type=="AFU")"SSB" else "AM",
-                ownCall=ownCall,ownQth=ownQth,country=schedule?.country.orEmpty(),site=schedule?.transmitter.orEmpty(),
+                ownCall=ownCall,ownQth=ownQth,otherQth=schedule?.let{WorldMapMath.point(it)}?.let{Maidenhead.fromCoordinates(it.latitude,it.longitude)}.orEmpty(),
+                country=schedule?.country.orEmpty(),site=schedule?.transmitter.orEmpty(),
                 language=schedule?.language.orEmpty())
         }
         fun from(entry: RadioLogEntry): RadioLogDraft {

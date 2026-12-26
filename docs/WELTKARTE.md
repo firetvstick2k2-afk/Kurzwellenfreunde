@@ -1,0 +1,13 @@
+# Weltkarte der Senderstandorte – 26.12.2026
+
+## Umsetzung
+- [x] LIVE → Weltkarte (alle aktuell geplanten Sendeplanzeilen mit gültigen hinterlegten Koordinaten); Sender-Suche → Weltkarte für die Suchresultate; einzelne Senderzeilen mit Koordinaten öffnen ihren Standort direkt. Keine erfundenen Koordinaten aus Stationsnamen, Länderkennzeichen oder Zielgebieten. Koordinatenlose Zeilen bleiben in Senderlisten, nicht auf Karte.
+- [x] Offline-Weltkarte mit Natural Earth 1:110m Landkonturen (gemeinfrei). Quelle: offizieller GitHub-Export Tag v5.1.2, https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_110m_land.geojson, 138.160 Bytes, SHA-256 9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9. Quantisiert in 0,1°-Raster, nur Außenringe, 127 Ringe und 5.070 Punkte, rund 56 KB Text. Keine politischen Grenzen, keine Kartenkacheln, kein externer Dienst; Attribution eingeblendet. [Lizenz](https://www.naturalearthdata.com/about/terms-of-use/).
+- [x] Darstellung Welt/Europa/Ziel-Ausschnitt, Standortauswahl per Antippen oder durchsuchbarer, vollständig scrollbar-lazy Liste. Gruppierung sehr naher hinterlegter Koordinaten (0,01°), alle Sendeplanzeilen der Gruppe sichtbar. Ausgewählte Gruppe übersichtlich mit Frequenz/Zeiten.
+- [x] Eigene QTH-Rastermitte (grün) und ausgewählter Senderstandort (gelb); Großkreisweg als segmentierte Kugelinterpolation, Trennung an der Datumsgrenze verhindert quer über die Karte springende Linie. Entfernung und anfängliche geografische Peilung nur bei gültigem QTH. Keine Vortäuschung eines tatsächlich gemessenen HF-Ausbreitungswegs.
+- [x] SWL-Entwurf aus Sendeplan mit tatsächlich bekannten Senderkoordinaten kann zusätzlich den daraus abgeleiteten Gegen-QTH vorausfüllen; Nutzer bestätigt Empfang und Angaben selbst. DX-Statistik kann nach gespeichert bestätigtem Empfang die Entfernung aus den beiden Rastermitten bestimmen.
+- [x] Drei JVM-Prüffälle: gültige Koordinaten und Gruppierung, Datumsgrenzen-Segmentierung/Endpunkte, Projektionsbereich und QTH-Vorausfüllung.
+- [ ] Automatische CI und APK verifizieren; Gerätetest: Welt/Europa/Ziel, Marker und Liste, Standort ohne QTH, Offline aus vorhandenem Sendeplan, Peilung, tatsächliche UI-Scrollbarkeit.
+- [ ] Weitere Stufe: eigene bestätigte Logbuchwege getrennt von Sendeplanpunkten darstellen, keine tatsächliche Empfangsbestätigung aus einem Sendeplan ableiten.
+
+Die Karte zeigt eine grobe geografische Übersicht und keine präzisen Antennenmasten, keine Funk-Ausbreitungsgarantie, keinen aktuellen Empfangsnachweis und keine automatisch validierten Landesgrenzen.

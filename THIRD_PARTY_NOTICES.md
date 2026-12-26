@@ -32,3 +32,6 @@ SOFTWARE.
 - Andrew Rodland KC2G, GIRO participating ionosondes and INGV/eSWua, https://prop.kc2g.com/acknowledgments/ — live ionosonde soundings; derived illustrative 2000-km Es MUF estimates; noncommercial use with attribution; source credits retained.
 - Open-Meteo (https://open-meteo.com/), weather model data CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); free API noncommercial, see https://open-meteo.com/en/terms. Derived radio refractivity and gradients are our calculations, not a forecast supplied by Open-Meteo.
 - Scientific references: ITU-R P.453-14 https://www.itu.int/rec/R-REC-P.453/en and ANFR PROPEX https://data.anfr.fr/propex_documentation_en.
+
+## Natural Earth – Offline-Weltkarte
+Made with Natural Earth. 1:110m Land polygons from the official [v5.1.2 repository export](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_110m_land.geojson), source SHA-256 `9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9`. [Public-domain terms](https://www.naturalearthdata.com/about/terms-of-use/). The app uses coordinate quantization to tenths of degrees and exterior rings only (127 rings, 5,070 points); no third-party tile requests, logos or political boundaries. Credit displayed in map.

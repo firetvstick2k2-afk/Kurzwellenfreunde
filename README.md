@@ -49,3 +49,5 @@ Unter **Antenne** in der unteren Leiste kannst du offline Wellen- und Drahtläng
 **Digitale QSL-Karten:** am gespeicherten Logbucheintrag „QSL-Karte“ öffnen, eine von zwei Vorlagen wählen, persönlichen Gruß eingeben und als PNG speichern oder über Android selbst teilen. SWL-Bericht und QSO-Bestätigung sind klar getrennt. [QSL-Karten](docs/QSL_KARTEN.md).
 
 **Locator-Rechner und DX-Statistik:** unter Antenne Maidenhead-Locator in Koordinaten umrechnen, Großkreisentfernung und Startrichtung bestimmen; Koordinaten in Locator umrechnen. Im Logbuch persönliche Statistik und größte aus eigenen gültigen Locatorangaben berechenbare Entfernung. Alle Berechnungen offline; Rastermitte ist nur eine Schätzung. [Details](docs/QTH_DX_STATISTIK.md).
+
+**Weltkarte:** aus LIVE und der Sender-Suche aufrufbar. Tatsächlich hinterlegte Senderkoordinaten, eigene QTH-Rastermitte, geografische Startrichtung und Großkreisweg. Offline-Grundkarte aus Natural Earth, keine Kartendienst-Anmeldung oder Koordinatenübertragung. [Details](docs/WELTKARTE.md).

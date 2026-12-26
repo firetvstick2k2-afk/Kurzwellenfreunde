@@ -488,6 +488,8 @@ private fun InfoTile(title: String, subtitle: String, modifier: Modifier = Modif
 @Composable
 private fun SenderSearchScreen(offlineMode: Boolean, onLog: (SenderScheduleEntry)->Unit) {
     var query by rememberSaveable { mutableStateOf("") }
+    var showSearchMap by rememberSaveable { mutableStateOf(false) }
+    var searchMapInitial by remember { mutableStateOf<SenderScheduleEntry?>(null) }
     var selectedBand by rememberSaveable { mutableStateOf("Alle") }
     var languageFilter by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SenderScheduleEntry>>(emptyList()) }
@@ -517,6 +519,10 @@ private fun SenderSearchScreen(offlineMode: Boolean, onLog: (SenderScheduleEntry
 
     LaunchedEffect(offlineMode) {
         runSearch("")
+    }
+    if(showSearchMap) {
+        StationMapScreen(results,searchMapInitial,onBack={showSearchMap=false},onLog=onLog)
+        return
     }
 
     Column(
@@ -572,6 +578,7 @@ private fun SenderSearchScreen(offlineMode: Boolean, onLog: (SenderScheduleEntry
             Spacer(Modifier.size(8.dp))
             Text(if (offlineMode) "Jetzt auf Sendung (Offline-Daten)" else "Live aktualisieren · Jetzt auf Sendung")
         }
+        OutlinedButton(onClick={searchMapInitial=null;showSearchMap=true},enabled=results.any{WorldMapMath.point(it)!=null},modifier=Modifier.fillMaxWidth()){Text("Weltkarte · Senderstandorte")}
         Text(source, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Text(message, modifier = Modifier.padding(16.dp))
@@ -594,7 +601,10 @@ private fun SenderSearchScreen(offlineMode: Boolean, onLog: (SenderScheduleEntry
                     Text("Datenquelle: ${entry.source}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     if (entry.remarks.isNotBlank()) Text("Hinweis: ${entry.remarks}", style = MaterialTheme.typography.bodySmall)
                     Text(if (entry.timeUtc.isNotBlank()) "Laut Sendeplan aktiv/geplant – tatsächlicher Empfang nicht garantiert." else "Sendeplan-Eintrag", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    TextButton(onClick = { onLog(entry) }) { Text("＋ Ins Logbuch") }
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { onLog(entry) }) { Text("＋ Ins Logbuch") }
+                        if(WorldMapMath.point(entry)!=null) TextButton(onClick={searchMapInitial=entry;showSearchMap=true}){Text("Karte")}
+                    }
                 }
             }
         }
@@ -635,6 +645,8 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
     var hfcastForecasts by remember { mutableStateOf<List<HfcastPathForecast>>(emptyList()) }
     var hfcastForecastStatus by remember { mutableStateOf("Persönliche HFcast-Prognose wird vorbereitet.") }
     var selectedBandId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showLiveMap by rememberSaveable { mutableStateOf(false) }
+    var liveMapInitial by remember { mutableStateOf<SenderScheduleEntry?>(null) }
     var bandsExpanded by rememberSaveable { mutableStateOf(false) }
     var forecastExpanded by rememberSaveable { mutableStateOf(false) }
     var dataDetailsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -706,6 +718,10 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
         }
     }
 
+    if(showLiveMap) {
+        StationMapScreen(liveEntries,liveMapInitial,onBack={showLiveMap=false},onLog=onLog)
+        return
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
@@ -806,6 +822,8 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
         item("live-band-selector") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("${scheduledCount ?: 0} aktive Sendungen", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                OutlinedButton(onClick={liveMapInitial=null;showLiveMap=true},enabled=liveEntries.any{WorldMapMath.point(it)!=null},
+                    modifier=Modifier.fillMaxWidth()){Text("Weltkarte · Senderstandorte")}
                 OutlinedButton(
                     onClick = { bandsExpanded = !bandsExpanded },
                     modifier = Modifier.fillMaxWidth()
@@ -857,7 +875,7 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
                 }
             }
             // No display limit: Compose creates only the visible rows.
-            items(selectedBand.entries) { entry -> LiveScheduleCard(entry, onLog) }
+            items(selectedBand.entries) { entry -> LiveScheduleCard(entry, onLog) { chosen -> liveMapInitial=chosen;showLiveMap=true } }
         } else {
             item("live-select-hint") {
                 Text("Band wählen, um alle aktuellen Sendungen darin anzuzeigen.",
@@ -906,7 +924,7 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
 }
 
 @Composable
-private fun LiveScheduleCard(entry: SenderScheduleEntry, onLog: (SenderScheduleEntry)->Unit) {
+private fun LiveScheduleCard(entry: SenderScheduleEntry, onLog: (SenderScheduleEntry)->Unit, onMap:(SenderScheduleEntry)->Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -938,7 +956,10 @@ private fun LiveScheduleCard(entry: SenderScheduleEntry, onLog: (SenderScheduleE
             }
             Text("Empfang noch nicht bewertet", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { onLog(entry) }) { Text("＋ Ins Logbuch") }
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onLog(entry) }) { Text("＋ Ins Logbuch") }
+                if(WorldMapMath.point(entry)!=null) TextButton(onClick={onMap(entry)}){Text("Karte")}
+            }
         }
     }
 }
