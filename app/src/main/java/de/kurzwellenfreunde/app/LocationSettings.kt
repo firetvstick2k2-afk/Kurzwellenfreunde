@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,15 @@ internal fun LocationSettingsScreen() {
     }
     var message by rememberSaveable { mutableStateOf("Wähle Locator, PLZ oder GPS. Jede neue Auswahl ersetzt den bisherigen aktiven Standort.") }
     var autoGpsEnabled by rememberSaveable { mutableStateOf(prefs.getBoolean("live_gps_auto_enabled", false)) }
+    val revision = rememberPreferenceRevision(prefs)
+    LaunchedEffect(revision) {
+        activeLabel = when (prefs.getString("location_type", "")) {
+            "locator" -> "Maidenhead: ${prefs.getString("location_value", "")}"
+            "postal" -> "Postleitzahl: ${prefs.getString("location_value", "")}"
+            "gps" -> "GPS: ${prefs.getString("location_value", "")}"
+            else -> "Noch kein Standort festgelegt"
+        }
+    }
 
     fun saveLocator(value: String, lat: Double, lon: Double, label: String) {
         prefs.edit()
@@ -105,7 +115,7 @@ internal fun LocationSettingsScreen() {
         autoGpsEnabled = granted
         prefs.edit().putBoolean("live_gps_auto_enabled", granted).apply()
         message = if (granted) {
-            "GPS-Automatik aktiviert. Beim Öffnen von LIVE ON AIR wird der Standort einmalig aktualisiert."
+            "GPS-Automatik aktiviert. Beim Appstart wird der Standort einmalig aktualisiert."
         } else {
             "GPS-Freigabe nicht erteilt. LIVE ON AIR verwendet deinen manuellen Standort, soweit verfügbar."
         }
@@ -194,8 +204,8 @@ internal fun LocationSettingsScreen() {
 
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("LIVE ON AIR – automatische Standortabfrage", style = MaterialTheme.typography.titleMedium)
-                Text("Wenn aktiviert, fragt die App deinen Standort nur beim Öffnen von LIVE ON AIR einmalig ab. Es gibt keine Hintergrund-Ortung.")
+                Text("Beim Appstart – automatische Standortabfrage", style = MaterialTheme.typography.titleMedium)
+                Text("Wenn aktiviert, fragt die App deinen Standort beim Appstart einmalig ab. Es gibt keine Hintergrund-Ortung.")
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("GPS automatisch verwenden", modifier = Modifier.weight(1f))
                     Switch(
@@ -239,28 +249,25 @@ internal fun LocationSettingsScreen() {
     }
 }
 
-internal fun readCurrentLocation(context: Context, onResult: (Location?) -> Unit) {
+internal fun readCurrentLocation(context: Context, cancellation: CancellationSignal = CancellationSignal(), onResult: (Location?) -> Unit) {
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    fun lastKnown(): Location? =
+        runCatching { manager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+            ?: runCatching { manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
     try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            manager.getCurrentLocation(
-                LocationManager.GPS_PROVIDER,
-                CancellationSignal(),
-                context.mainExecutor
-            ) { location ->
-                onResult(location ?: manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                    ?: manager.getLastKnownLocation(LocationManager.GPS_PROVIDER))
-            }
-        } else {
-            onResult(
-                manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                    ?: manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-            )
-        }
-    } catch (_: SecurityException) {
-        onResult(null)
+            val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            val provider = if (fine && manager.isProviderEnabled(LocationManager.GPS_PROVIDER))
+                LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+            if (manager.isProviderEnabled(provider)) {
+                manager.getCurrentLocation(provider, cancellation, context.mainExecutor) { location ->
+                    onResult(location ?: lastKnown())
+                }
+            } else onResult(lastKnown())
+        } else onResult(lastKnown())
     } catch (_: Exception) {
-        onResult(null)
+        onResult(lastKnown())
     }
 }
 

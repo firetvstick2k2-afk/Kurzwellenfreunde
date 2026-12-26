@@ -58,6 +58,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import android.content.SharedPreferences
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -141,6 +149,116 @@ private fun KurzwellenfreundeApp() {
         mutableStateOf(preferences.getBoolean("offline_mode", false))
     }
 
+    val revision = rememberPreferenceRevision(preferences)
+    val autoRefresh = remember(revision) { preferences.getBoolean("startup_refresh_enabled", true) }
+    val gpsEnabled = remember(revision) { preferences.getBoolean("live_gps_auto_enabled", false) }
+    val tropoEnabled = remember(revision) { preferences.getBoolean("vhf_tropo_enabled", false) }
+    val appContext = context.applicationContext
+    val bandRepo = remember { BandOpeningRepository(appContext) }
+    val vhfRepo = remember { VhfDxRepository(appContext) }
+    val region = remember(revision) { vhfRepo.region() }
+    var startupMessage by remember { mutableStateOf("Sendeplandaten noch nicht geprüft.") }
+    var manualStartupRevision by remember { mutableStateOf(0) }
+    var handledStartupRevision by remember { mutableStateOf(0) }
+    var handledVhfRevision by remember { mutableStateOf(0) }
+    var gpsPending by remember { mutableStateOf(gpsEnabled) }
+    var gpsMessage by remember { mutableStateOf("Gespeicherter Standort wird verwendet.") }
+    var showCallsign by rememberSaveable { mutableStateOf(!preferences.getBoolean("callsign_setup_seen", false)) }
+    DisposableEffect(bandRepo) { onDispose { bandRepo.close() } }
+
+    // One foreground location fix per app start (or newly enabled consent).
+    LaunchedEffect(gpsEnabled) {
+        gpsPending = gpsEnabled
+        if (!gpsEnabled) {
+            gpsMessage = "GPS-Automatik aus · gespeicherter Standort."
+            return@LaunchedEffect
+        }
+        try {
+            val granted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                gpsMessage = "Keine GPS-Freigabe · gespeicherter Standort."
+                return@LaunchedEffect
+            }
+            gpsMessage = "GPS-Standort wird einmalig ermittelt …"
+            fun locationState() = listOf("location_type", "location_value", "location_latitude", "location_longitude")
+                .map { preferences.getString(it, null) }
+            val before = locationState()
+            val location = withTimeoutOrNull(15000L) {
+                suspendCancellableCoroutine<android.location.Location?> { continuation ->
+                    val cancellation = android.os.CancellationSignal()
+                    continuation.invokeOnCancellation { cancellation.cancel() }
+                    readCurrentLocation(context, cancellation) { fix -> if (continuation.isActive) continuation.resume(fix) }
+                }
+            }
+            if (location != null && preferences.getBoolean("live_gps_auto_enabled", false) && locationState() == before) {
+                val grid = Maidenhead.fromCoordinates(location.latitude, location.longitude)
+                preferences.edit().putString("live_gps_locator", grid)
+                    .putString("location_type", "gps").putString("location_value", grid)
+                    .putString("location_locator_input", grid)
+                    .putString("location_latitude", location.latitude.toString())
+                    .putString("location_longitude", location.longitude.toString()).apply()
+                gpsMessage = "GPS-QTH beim Start aktualisiert. Keine Hintergrund-Ortung."
+            } else gpsMessage = "Gespeicherter oder manuell gewählter Standort bleibt erhalten."
+        } finally { gpsPending = false }
+    }
+
+    // Kick off existing data sources independently; no screen has to be opened first.
+    LaunchedEffect(offlineMode, autoRefresh, manualStartupRevision) {
+        if (offlineMode) { startupMessage = "Offline · lokale Daten"; bandRepo.refresh(true, force = false); return@LaunchedEffect }
+        val force = manualStartupRevision != handledStartupRevision
+        if (!autoRefresh && !force) { startupMessage = "Startautomatik ausgeschaltet."; return@LaunchedEffect }
+        startupMessage = "Sendepläne werden geprüft …"
+        handledStartupRevision = manualStartupRevision
+        bandRepo.refresh(false, force = force)
+        supervisorScope {
+            launch {
+                try {
+                    val aoki = SenderScheduleRepository.refreshAoki(appContext, force = force)
+                    val hfcc = SenderScheduleRepository.refreshHfcc(appContext, force = force)
+                    val eibi = SenderScheduleRepository.downloadEiBi(appContext, force = force)
+                    val ok = listOf(aoki, hfcc, eibi).count { it.success }
+                    startupMessage = "$ok von 3 Sendeplänen erfolgreich geprüft." +
+                        if (ok < 3) " Fehlgeschlagene Abrufe behalten ihren lokalen Stand." else ""
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { startupMessage = "Sendeplanprüfung nicht vollständig · lokale Daten bleiben erhalten." }
+            }
+            launch { SpaceWeatherRepository.refresh(appContext, force = force) }
+        }
+    }
+    LaunchedEffect(offlineMode, autoRefresh, region, tropoEnabled, gpsPending, manualStartupRevision) {
+        val force = manualStartupRevision != handledVhfRevision
+        if (!offlineMode && (autoRefresh || force) && !gpsPending) {
+            handledVhfRevision = manualStartupRevision
+            vhfRepo.refresh(false, region, tropoEnabled, force)
+        }
+    }
+
+    val startupGpsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        preferences.edit().putBoolean("live_gps_auto_enabled", granted).apply()
+    }
+    if (showCallsign) CallsignDialog(preferences, onClose = { showCallsign = false })
+    else if (!remember(revision) { preferences.getBoolean("location_explanation_shown", false) }) {
+        fun declineGps() {
+            preferences.edit().putBoolean("location_explanation_shown", true)
+                .putBoolean("live_gps_auto_enabled", false).apply()
+        }
+        AlertDialog(onDismissRequest = { declineGps() }, title = { Text("Automatischer GPS-QTH") },
+            text = { Text("Beim Appstart einmal den GPS-Standort und Maidenhead-QTH bestimmen? Keine dauerhafte Ortung. Du kannst einen Locator oder eine PLZ auch manuell eintragen.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    preferences.edit().putBoolean("location_explanation_shown", true).apply()
+                    val granted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                        context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    if (granted) preferences.edit().putBoolean("live_gps_auto_enabled", true).apply()
+                    else startupGpsPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                }) { Text("GPS erlauben") }
+            },
+            dismissButton = { TextButton(onClick = { declineGps() }) { Text("Ohne GPS") } })
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(title = {
@@ -186,10 +304,10 @@ private fun KurzwellenfreundeApp() {
                     onOpenLogbook = { selectedTab = AppTab.LOGBOOK }
                 )
                 AppTab.SEARCH -> SenderSearchScreen(offlineMode)
-                AppTab.LIVE -> LiveOnAirScreen()
-                AppTab.BAND_MONITOR -> BandOpeningMonitorScreen(offlineMode)
+                AppTab.LIVE -> LiveOnAirScreen(offlineMode, gpsPending, gpsMessage, revision)
+                AppTab.BAND_MONITOR -> BandOpeningMonitorScreen(offlineMode, bandRepo)
                 AppTab.LOGBOOK -> LogbookScreen()
-                AppTab.MORE -> MoreScreen(offlineMode) {
+                AppTab.MORE -> MoreScreen(offlineMode, startupMessage, onRefreshAll = { manualStartupRevision++ }) {
                     offlineMode = it
                     preferences.edit().putBoolean("offline_mode", it).apply()
                 }
@@ -450,71 +568,22 @@ private fun SenderSearchScreen(offlineMode: Boolean) {
 }
 
 @Composable
-private fun LiveOnAirScreen() {
+private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessage: String, preferenceRevision: Int) {
     val context = LocalContext.current
     val prefs = remember {
         context.getSharedPreferences("kurzwellenfreunde_settings", Context.MODE_PRIVATE)
     }
-    var showLocationExplanation by rememberSaveable {
-        mutableStateOf(!prefs.getBoolean("location_explanation_shown", false))
+    val locationLabel = remember(preferenceRevision) {
+        when (prefs.getString("location_type", "")) {
+            "locator", "gps" -> "QTH: ${prefs.getString("location_value", "")}"
+            "postal" -> "PLZ: ${prefs.getString("location_value", "")}"
+            else -> "QTH: —"
+        }
     }
-    var locationLabel by rememberSaveable {
-        mutableStateOf(
-            when (prefs.getString("location_type", "")) {
-                "locator", "gps" -> "QTH: ${prefs.getString("location_value", "")}"
-                "postal" -> "PLZ: ${prefs.getString("location_value", "")}"
-                else -> "QTH: —"
-            }
-        )
+    val locationKey = remember(preferenceRevision) {
+        listOf("location_type", "location_value", "location_latitude", "location_longitude", "aoki_last_success", "eibi_last_success").map { prefs.getString(it, null) }
     }
-    var locationMessage by rememberSaveable { mutableStateOf("Standort wird beim Öffnen geprüft.") }
-    var gpsPending by remember { mutableStateOf(false) }
-    var locationRevision by remember { mutableStateOf(0) }
     var refreshRevision by remember { mutableStateOf(0) }
-
-    fun refreshGpsLocation() {
-        if (gpsPending) return
-        gpsPending = true
-        locationMessage = "GPS-Standort wird einmalig ermittelt …"
-        readCurrentLocation(context) { location ->
-            if (location == null) {
-                locationMessage = "Kein aktueller Standort-Fix. Der gespeicherte Locator oder die PLZ bleibt als Alternative erhalten."
-            } else {
-                val grid = Maidenhead.fromCoordinates(location.latitude, location.longitude)
-                prefs.edit()
-                    .putString("live_gps_locator", grid)
-                    .putString("location_type", "gps")
-                    .putString("location_value", grid)
-                    .putString("location_locator_input", grid)
-                    .putString("location_latitude", location.latitude.toString())
-                    .putString("location_longitude", location.longitude.toString())
-                    .apply()
-                locationLabel = "QTH: $grid"
-                locationMessage = "Standort einmalig aktualisiert und als aktiver QTH gespeichert. Keine Hintergrund-Ortung."
-            }
-            // Publish the completed GPS fix (or failure) only after preferences are saved.
-            locationRevision += 1
-            gpsPending = false
-        }
-    }
-
-    val liveGpsPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        prefs.edit().putBoolean("live_gps_auto_enabled", granted).apply()
-        if (granted) {
-            refreshGpsLocation()
-        } else {
-            locationMessage = "GPS nicht freigegeben. Du kannst weiterhin einen Maidenhead-Locator oder eine PLZ verwenden."
-            locationLabel = when (prefs.getString("location_type", "")) {
-                "locator", "gps" -> "QTH: ${prefs.getString("location_value", "")}"
-                "postal" -> "PLZ: ${prefs.getString("location_value", "")}"
-                else -> "QTH: —"
-            }
-        }
-    }
     var loading by remember { mutableStateOf(false) }
     var lastUpdate by rememberSaveable { mutableStateOf("Wird beim Öffnen geladen") }
     var scheduledCount by remember { mutableStateOf<Int?>(null) }
@@ -532,17 +601,23 @@ private fun LiveOnAirScreen() {
     val groupedEntries = remember(liveEntries) { ScheduleFrequencyBands.groupLive(liveEntries) }
     val selectedBand = groupedEntries.firstOrNull { it.band.id == selectedBandId }
 
-    suspend fun refreshSchedule() {
+    suspend fun refreshSchedule(force: Boolean) {
         if (loading) return
         loading = true
         try {
             // Retain every active schedule row. Band selection only affects the lazy UI.
-            val result = SenderScheduleRepository.search(context, "", false, limitResults = false)
+            val cached = SenderScheduleRepository.search(context, "", true, limitResults = false, preferLiveCache = true)
+            liveEntries = cached.entries
+            scheduledCount = cached.entries.size
+            sourceLabel = cached.source
+            spaceWeather = SpaceWeatherRepository.refresh(context, offline = true)
+            val result = if (offlineMode) cached else SenderScheduleRepository.search(context, "", false,
+                limitResults = false, forceRefresh = force)
             liveEntries = result.entries
             scheduledCount = result.entries.size
             sourceLabel = result.source
             status = if (result.entries.isEmpty()) result.message else ""
-            spaceWeather = SpaceWeatherRepository.refresh()
+            if (!offlineMode) spaceWeather = SpaceWeatherRepository.refresh(context, force = force)
             hfcastForecasts = emptyList()
             hfcastForecastStatus = "Persönliche HFcast-Prognose wird berechnet …"
             val receiverLatitude = prefs.getString("location_latitude", null)?.toDoubleOrNull()
@@ -571,66 +646,23 @@ private fun LiveOnAirScreen() {
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (prefs.getBoolean("location_explanation_shown", false) &&
-            prefs.getBoolean("live_gps_auto_enabled", false)
-        ) {
-            val fineGranted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            val coarseGranted = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            if (fineGranted || coarseGranted) refreshGpsLocation()
-        }
-        // A permission callback or late GPS fix restarts the personal forecast immediately.
-        // collectLatest cancels and joins the previous refresh instead of overlapping native work.
-        snapshotFlow { Triple(gpsPending, locationRevision, refreshRevision) }.collectLatest { (pending, _, _) ->
+    val refreshInputs by rememberUpdatedState(Triple(gpsPending, locationKey, refreshRevision))
+    LaunchedEffect(offlineMode) {
+        var handledManualRevision = refreshRevision
+        snapshotFlow { refreshInputs }.collectLatest { (pending, _, manualRevision) ->
             if (pending) {
                 hfcastForecasts = emptyList()
                 hfcastForecastStatus = "Warte auf den GPS-Standort …"
             } else {
+                val force = manualRevision != handledManualRevision
+                handledManualRevision = manualRevision
+                refreshSchedule(force)
                 while (true) {
-                    refreshSchedule()
-                    kotlinx.coroutines.delay(15 * 60 * 1000L)
+                    delay(15 * 60 * 1000L)
+                    refreshSchedule(false)
                 }
             }
         }
-    }
-
-    if (showLocationExplanation) {
-        AlertDialog(
-            onDismissRequest = {
-                showLocationExplanation = false
-                prefs.edit().putBoolean("location_explanation_shown", true).putBoolean("live_gps_auto_enabled", false).apply()
-            },
-            title = { Text("Standort für LIVE ON AIR") },
-            text = {
-                Text(
-                    "Kurzwellenfreunde kann deinen GPS-Standort verwenden, um deinen Maidenhead-QTH zu bestimmen und die Empfangsprognose für deinen Standort vorzubereiten. Die Abfrage erfolgt nur beim Öffnen von LIVE ON AIR. Es gibt keine heimliche Hintergrund-Ortung. Du kannst GPS ablehnen und stattdessen einen Maidenhead-Locator oder eine PLZ verwenden. Die Android-Berechtigung kannst du jederzeit in den Systemeinstellungen ändern."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showLocationExplanation = false
-                    prefs.edit().putBoolean("location_explanation_shown", true).apply()
-                    val fineGranted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                    val coarseGranted = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                    if (fineGranted || coarseGranted) {
-                        prefs.edit().putBoolean("live_gps_auto_enabled", true).apply()
-                        refreshGpsLocation()
-                    } else {
-                        liveGpsPermission.launch(arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        ))
-                    }
-                }) { Text("GPS erlauben") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showLocationExplanation = false
-                    prefs.edit().putBoolean("location_explanation_shown", true).putBoolean("live_gps_auto_enabled", false).apply()
-                    locationMessage = "GPS abgelehnt. Manueller Locator oder PLZ kann verwendet werden."
-                }) { Text("Ohne GPS fortfahren") }
-            }
-        )
     }
 
     LazyColumn(
@@ -671,7 +703,7 @@ private fun LiveOnAirScreen() {
                     }
                     if (dataDetailsExpanded) {
                         Text("Quelle: $sourceLabel", style = MaterialTheme.typography.bodySmall)
-                        Text(locationMessage, style = MaterialTheme.typography.bodySmall)
+                        Text(gpsMessage, style = MaterialTheme.typography.bodySmall)
                         if (!prefs.getBoolean("live_gps_auto_enabled", false)) {
                             Text("GPS-Automatik aus · Mehr → Standort", style = MaterialTheme.typography.bodySmall)
                         }
@@ -818,6 +850,7 @@ private fun LiveOnAirScreen() {
                                         fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
+                            Text(listOfNotNull(weather.solarFluxTime?.let { "Flux: $it" }, weather.kpTime?.let { "Kp: $it" }).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
                             Text(weather.message, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("Globale Indizes – keine individuelle Empfangs- oder Senderprognose.",
@@ -926,7 +959,7 @@ private fun LogbookScreen() {
 }
 
 @Composable
-private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> Unit) {
+private fun MoreScreen(offlineMode: Boolean, startupMessage: String, onRefreshAll: () -> Unit, onOfflineModeChanged: (Boolean) -> Unit) {
     var downloadStatus by rememberSaveable { mutableStateOf("") }
     var isDownloading by rememberSaveable { mutableStateOf(false) }
     var hfccDownloadStatus by rememberSaveable { mutableStateOf("") }
@@ -935,9 +968,13 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
     var isAokiDownloading by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val savedStatus = remember { SenderScheduleRepository.eiBiDownloadStatus(context) }
-    val savedHfccStatus = remember { SenderScheduleRepository.hfccDownloadStatus(context) }
-    val savedAokiStatus = remember { SenderScheduleRepository.aokiDownloadStatus(context) }
+    val prefs = remember { context.getSharedPreferences("kurzwellenfreunde_settings", Context.MODE_PRIVATE) }
+    val revision = rememberPreferenceRevision(prefs)
+    val savedStatus = remember(revision) { SenderScheduleRepository.eiBiDownloadStatus(context) }
+    val savedHfccStatus = remember(revision) { SenderScheduleRepository.hfccDownloadStatus(context) }
+    val savedAokiStatus = remember(revision) { SenderScheduleRepository.aokiDownloadStatus(context) }
+    var editCallsign by rememberSaveable { mutableStateOf(false) }
+    if (editCallsign) CallsignDialog(prefs, onClose = { editCallsign = false })
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -1034,6 +1071,27 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                 Switch(checked = offlineMode, onCheckedChange = onOfflineModeChanged)
             }
         }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Daten beim Appstart aktualisieren", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Automatisch nachladen, wenn Daten abgelaufen sind", modifier = Modifier.weight(1f))
+                    Switch(checked = remember(revision) { prefs.getBoolean("startup_refresh_enabled", true) },
+                        onCheckedChange = { prefs.edit().putBoolean("startup_refresh_enabled", it).apply() })
+                }
+                Text("EiBi/AOKI: 24 h · HFCC: 6 h · HF/NOAA: 15 min · WSPR/Es: 5 min · Tropo: 1 h. Offline keine Internetabrufe.",
+                    style = MaterialTheme.typography.bodySmall)
+                Text(startupMessage, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = onRefreshAll, enabled = !offlineMode, modifier = Modifier.fillMaxWidth()) { Text("Alle Daten jetzt aktualisieren") }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Eigenes Rufzeichen", fontWeight = FontWeight.Bold)
+                Text(remember(revision) { prefs.getString("own_callsign", "").orEmpty().ifBlank { "Nicht angegeben" } })
+                OutlinedButton(onClick = { editCallsign = true }, modifier = Modifier.fillMaxWidth()) { Text("Rufzeichen ändern") }
+            }
+        }
         LocationSettingsScreen()
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(
@@ -1048,7 +1106,7 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                     color = MaterialTheme.colorScheme.primary
                 )
                 Button(
-                    enabled = !isDownloading,
+                    enabled = !offlineMode && !isDownloading,
                     onClick = {
                         isDownloading = true
                         downloadStatus = "EiBi-Sendeplan wird heruntergeladen und geprüft …"
@@ -1083,7 +1141,7 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                     color = MaterialTheme.colorScheme.primary
                 )
                 OutlinedButton(
-                    enabled = !isHfccDownloading,
+                    enabled = !offlineMode && !isHfccDownloading,
                     onClick = {
                         isHfccDownloading = true
                         hfccDownloadStatus = "HFCC-Daten werden heruntergeladen und geprüft …"
@@ -1114,7 +1172,7 @@ private fun MoreScreen(offlineMode: Boolean, onOfflineModeChanged: (Boolean) -> 
                     color = MaterialTheme.colorScheme.primary
                 )
                 OutlinedButton(
-                    enabled = !isAokiDownloading,
+                    enabled = !offlineMode && !isAokiDownloading,
                     onClick = {
                         isAokiDownloading = true
                         aokiDownloadStatus = "AOKI-B26-Daten werden heruntergeladen und geprüft …"

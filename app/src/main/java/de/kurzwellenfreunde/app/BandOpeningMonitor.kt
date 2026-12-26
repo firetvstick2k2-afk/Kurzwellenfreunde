@@ -26,10 +26,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private enum class OpeningStatus { UNKNOWN, POOR, FAIR, GOOD }
+internal enum class OpeningStatus { UNKNOWN, POOR, FAIR, GOOD }
 private data class OpeningBand(val name:String,val type:String,val min:Int,val max:Int,val meters:Int=0)
-private data class OpeningRow(val day:OpeningStatus=OpeningStatus.UNKNOWN,val night:OpeningStatus=OpeningStatus.UNKNOWN)
-private data class OpeningSnapshot(
+internal data class OpeningRow(val day:OpeningStatus=OpeningStatus.UNKNOWN,val night:OpeningStatus=OpeningStatus.UNKNOWN)
+internal data class OpeningSnapshot(
     val rows:List<OpeningRow> = List(29){OpeningRow()}, val updated:String="", val valid:Boolean=false,
     val stale:Boolean=true, val fetching:Boolean=false, val failed:Boolean=false, val message:String="Warte auf Netzwerk"
 )
@@ -52,24 +52,34 @@ private val openingBands = listOf(
     OpeningBand("UKW / FM","DX",87500,108000)
 )
 
-private class BandOpeningRepository(context:Context) {
+internal class BandOpeningRepository(context:Context) {
     private val prefs=context.getSharedPreferences("hf_bandmonitor_cache",Context.MODE_PRIVATE)
     private val worker=Executors.newSingleThreadExecutor()
     private val main=Handler(Looper.getMainLooper())
     var state by mutableStateOf(readCache()); private set
+    @Volatile private var offlineMode = false
+    private var running = false
 
-    fun refresh(offline:Boolean) {
+    fun refresh(offline:Boolean, force:Boolean = true) {
+        offlineMode = offline
         if(offline){state=readCache().copy(message="Offline-Modus · gespeicherter Stand");return}
-        if(state.fetching)return
-        state=state.copy(fetching=true,failed=false,message="Lade HF-Banddaten …")
+        if(running)return
+        val cached = readCache()
+        val last = prefs.getLong("fetched_at", 0L).takeIf { it > 0 }?.let { Instant.ofEpochSecond(it) }
+        if(!force && cached.valid && RefreshAge.isFresh(last, Instant.now(), 900)) {
+            state = cached
+            return
+        }
+        running = true
+        state=cached.copy(fetching=true,failed=false,message="Lade HF-Banddaten …")
         worker.execute {
             try {
                 val result=loadOnline()
-                prefs.edit().putString("snapshot",encode(result)).apply()
-                main.post{state=result}
+                prefs.edit().putString("snapshot",encode(result)).putLong("fetched_at", Instant.now().epochSecond).apply()
+                main.post{running=false; state=if(offlineMode)readCache().copy(message="Offline-Modus · gespeicherter Stand") else result}
             } catch(e:Exception) {
                 val detail=e.message?.take(180) ?: e.javaClass.simpleName
-                main.post{state=readCache().copy(failed=true,message="Fehler: $detail · gespeicherte Daten bleiben erhalten")}
+                main.post{running=false; state=readCache().copy(failed=!offlineMode,message=if(offlineMode)"Offline-Modus · gespeicherter Stand" else "Fehler: $detail · gespeicherte Daten bleiben erhalten")}
             }
         }
     }
@@ -80,8 +90,11 @@ private class BandOpeningRepository(context:Context) {
             val raw = prefs.getString("snapshot", null) ?: return OpeningSnapshot()
             val j=JSONObject(raw)
             val a=j.getJSONArray("rows")
+            val updated = j.optString("updated")
+            val time = runCatching { OffsetDateTime.parse(updated).toInstant() }.getOrNull()
+            if (!RefreshAge.isFresh(time, Instant.now(), 86400)) return OpeningSnapshot(message="Gespeicherte HF-Daten zu alt.")
             OpeningSnapshot(List(29){i->val r=a.getJSONObject(i);OpeningRow(status(r.optString("day")),status(r.optString("night")))},
-                j.optString("updated"),j.optBoolean("valid"),true,false,false,"Gespeicherter Datenstand")
+                updated,j.optBoolean("valid"),!RefreshAge.isFresh(time, Instant.now(), 7200),false,false,"Gespeicherter Datenstand")
         } catch(e:Exception){OpeningSnapshot()}
     }
 
@@ -131,7 +144,7 @@ private class BandOpeningRepository(context:Context) {
         }
         rows[24]=OpeningRow(between(rows[25].day,rows[23].day),between(rows[25].night,rows[23].night))
         require(matched>0){"No rated HF bands"}
-        updateWspr(rows)
+        if (!offlineMode) updateWspr(rows)
         return OpeningSnapshot(rows,updated,true,age>=7200,false,false,"Daten aktuell")
     }
 
@@ -157,18 +170,15 @@ private class BandOpeningRepository(context:Context) {
             return bytes.toString(Charsets.UTF_8)
         }finally{c.disconnect()}
     }
-    private fun status(v:String)=when(v){"Good"->OpeningStatus.GOOD;"Fair"->OpeningStatus.FAIR;"Poor"->OpeningStatus.POOR;else->OpeningStatus.UNKNOWN}
+    private fun status(v:String)=when(v){"Good","GOOD"->OpeningStatus.GOOD;"Fair","FAIR"->OpeningStatus.FAIR;"Poor","POOR"->OpeningStatus.POOR;else->OpeningStatus.UNKNOWN}
 }
 
 @Composable
-fun BandOpeningMonitorScreen(offlineMode:Boolean){
-    val context=LocalContext.current
-    val repo=remember{BandOpeningRepository(context.applicationContext)}
+internal fun BandOpeningMonitorScreen(offlineMode:Boolean, repo:BandOpeningRepository){
     var page by remember{mutableIntStateOf(0)}
     val s=repo.state
     val isVhfPage = page >= 13
-    DisposableEffect(repo){onDispose{repo.close()}}
-    LaunchedEffect(offlineMode){repo.refresh(offlineMode)}
+    LaunchedEffect(offlineMode){repo.refresh(offlineMode, force=false)}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         if (isVhfPage) {
             VhfDxPanel(page == 14, offlineMode)
@@ -210,7 +220,7 @@ fun BandOpeningMonitorScreen(offlineMode:Boolean){
             Button(onClick={page=(page+1)%15}){Text("Weiter")}
         }
         if (!isVhfPage) {
-            Text(if(offlineMode)"Offline · gespeicherter Stand" else if(s.stale)"Daten möglicherweise veraltet" else "Quelle aktualisiert: ${s.updated}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
+            Text((if(offlineMode)"Offline · gespeicherter Stand" else if(s.stale)"Daten möglicherweise veraltet" else s.message) + s.updated.takeIf { it.isNotBlank() }?.let { " · Quelle: $it" }.orEmpty(),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
             Text("~ kennzeichnet abgeleitete Bandwerte, keine direkte Messung.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f))
         }
     }

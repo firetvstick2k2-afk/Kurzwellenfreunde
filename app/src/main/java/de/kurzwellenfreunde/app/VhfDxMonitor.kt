@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -41,8 +43,8 @@ internal data class TropoEstimate(val gradient: Double, val potential: DxPotenti
 internal data class TropoForecast(val now: TropoEstimate?, val next12h: TropoEstimate?)
 internal data class WsprSummary(val spots: Int, val receivers: Int, val transmitters: Int, val maxKm: Int)
 internal data class EsSummary(val maxMufMHz: Double?, val stationCount: Int, val local: Boolean)
-private data class DxSource<T>(val data: T?, val time: Instant? = null, val note: String = "")
-private data class DxSnapshot(
+internal data class DxSource<T>(val data: T?, val time: Instant? = null, val note: String = "")
+internal data class DxSnapshot(
     val wspr: DxSource<Map<Int, WsprSummary>> = DxSource(null),
     val es: DxSource<EsSummary> = DxSource(null),
     val tropo: DxSource<TropoForecast> = DxSource(null)
@@ -106,7 +108,8 @@ internal object VhfDxMath {
     }
 }
 
-private class VhfDxRepository(context: Context) {
+internal class VhfDxRepository(context: Context) {
+    companion object { private val refreshLock = Mutex() }
     private val cache = context.getSharedPreferences("vhf_dx_cache", Context.MODE_PRIVATE)
     private val settings = context.getSharedPreferences("kurzwellenfreunde_settings", Context.MODE_PRIVATE)
     fun region(): DxRegion? = VhfDxMath.region(
@@ -119,17 +122,19 @@ private class VhfDxRepository(context: Context) {
         if (!enabled) cache.edit().remove("weather_body").remove("weather_at").remove("weather_region").apply()
     }
 
-    suspend fun refresh(offline: Boolean, region: DxRegion?, weatherEnabled: Boolean): DxSnapshot = withContext(Dispatchers.IO) {
+    suspend fun refresh(offline: Boolean, region: DxRegion?, weatherEnabled: Boolean, force: Boolean = false): DxSnapshot = withContext(Dispatchers.IO) {
+        refreshLock.withLock {
         val now = Instant.now()
+        val cacheOnly = offline || settings.getBoolean("offline_mode", false)
         val sql = "SELECT band,count() AS spots,uniqExact(rx_sign) AS receivers,uniqExact(tx_sign) AS transmitters,max(distance) AS max_km " +
             "FROM wspr.rx WHERE time > now() - INTERVAL 6 HOUR AND time <= now() AND band IN (144,432) " +
             "AND rx_lat BETWEEN 35 AND 72 AND rx_lon BETWEEN -15 AND 35 AND tx_lat BETWEEN 35 AND 72 AND tx_lon BETWEEN -15 AND 35 " +
             "AND distance BETWEEN 100 AND 2500 GROUP BY band FORMAT JSON"
         val wspr = source("wspr", "https://db1.wspr.live/?query=" + URLEncoder.encode(sql, "UTF-8"),
-            offline, now, 300, 3600, null) { raw -> parseWspr(raw) }
+            cacheOnly, now, if (force) 0 else 300, 3600, null) { raw -> parseWspr(raw) }
         currentCoroutineContext().ensureActive()
         val es = source("es", "https://prop.kc2g.com/api/stations.json?maxage=3600",
-            offline, now, 300, 3600, null) { raw -> parseEs(raw, now, region) }
+            cacheOnly || settings.getBoolean("offline_mode", false), now, if (force) 0 else 300, 3600, null) { raw -> parseEs(raw, now, region) }
         currentCoroutineContext().ensureActive()
         val tropo = if (!weatherEnabled || !enabled()) DxSource<TropoForecast>(null, note = "Regionale Wetterprognose ausgeschaltet.")
             else if (region == null) DxSource<TropoForecast>(null, note = "Zuerst QTH unter Mehr → Standort speichern.")
@@ -140,9 +145,10 @@ private class VhfDxRepository(context: Context) {
                     }
                 val url = "https://api.open-meteo.com/v1/forecast?latitude=${region.latitude}&longitude=${region.longitude}" +
                     "&hourly=${variables.joinToString(",")}&forecast_days=2&timezone=GMT"
-                source("weather", url, offline, now, 3600, 21600, region.key) { raw -> parseTropo(raw, now) }
+                source("weather", url, cacheOnly || settings.getBoolean("offline_mode", false), now, if (force) 0 else 3600, 21600, region.key) { raw -> parseTropo(raw, now) }
             }
         DxSnapshot(wspr, es, tropo)
+        }
     }
 
     private fun <T> source(key: String, url: String, offline: Boolean, now: Instant,
@@ -162,6 +168,7 @@ private class VhfDxRepository(context: Context) {
         return try {
             val text = get(url)
             val parsed = parse(text)
+            if (key == "weather" && (!enabled() || this.region()?.key != region)) return DxSource(null, note = "Region oder Einstellung geändert.")
             val edit = cache.edit().putString("${key}_body", text).putLong("${key}_at", now.epochSecond)
             if (region != null) edit.putString("${key}_region", region)
             edit.apply()
@@ -296,8 +303,10 @@ internal fun VhfDxPanel(fm: Boolean, offline: Boolean) {
     var snapshot by remember { mutableStateOf(DxSnapshot()) }
     LaunchedEffect(offline, region, enabled, revision) {
         loading = true
-        snapshot = DxSnapshot()
-        try { snapshot = repo.refresh(offline, region, enabled) }
+        try {
+            snapshot = repo.refresh(true, region, enabled)
+            if (!offline) snapshot = repo.refresh(false, region, enabled, force = revision > 0)
+        }
         finally { loading = false }
     }
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {

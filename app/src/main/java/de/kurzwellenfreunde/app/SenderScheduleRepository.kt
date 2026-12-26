@@ -3,6 +3,9 @@ package de.kurzwellenfreunde.app
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.ZipInputStream
@@ -51,7 +54,55 @@ internal object SenderScheduleRepository {
         val entries: Int = 0
     )
 
-    suspend fun downloadEiBi(context: Context): DownloadReport = withContext(Dispatchers.IO) {
+    private val eibiLock = Mutex()
+    private val hfccLock = Mutex()
+    private val aokiLock = Mutex()
+    private val lastAttempts = mutableMapOf<String, Instant>()
+
+    // Both startup and on-screen refreshes use the same source locks and timestamps.
+    private suspend fun refreshCached(context: Context, key: String, lock: Mutex, force: Boolean,
+        maxAgeSeconds: Long, cachePresent: () -> Boolean, download: suspend () -> DownloadReport): DownloadReport {
+        val requestedAt = Instant.now()
+        return lock.withLock {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val last = prefs.getString("${key}_last_success", null)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            val now = Instant.now()
+            if (prefs.getBoolean("offline_mode", false)) return@withLock DownloadReport(false, "Offline-Modus · kein Internetabruf.")
+            if (cachePresent() && ((!force && RefreshAge.isFresh(last, now, maxAgeSeconds)) ||
+                    (last != null && !last.isBefore(requestedAt)))) {
+                return@withLock DownloadReport(true, "Gespeicherter Datenstand · $last", prefs.getInt("${key}_last_count", 0))
+            }
+            if (!force && synchronized(lastAttempts) { RefreshAge.isFresh(lastAttempts[key], now, 300) }) {
+                return@withLock DownloadReport(false, "Abruf vor kurzem versucht · gespeicherter Stand bleibt erhalten.")
+            }
+            synchronized(lastAttempts) { lastAttempts[key] = now }
+            download()
+        }
+    }
+
+    suspend fun downloadEiBi(context: Context, force: Boolean = true): DownloadReport =
+        withContext(Dispatchers.IO) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            refreshCached(context, "eibi", eibiLock, force, 86400,
+                { !prefs.getString(cacheKey(currentSeasonCode()), null).isNullOrBlank() &&
+                    prefs.getString("eibi_last_season", null) == currentSeasonCode() }) { downloadEiBiOnline(context) }
+        }
+
+    internal suspend fun refreshHfcc(context: Context, force: Boolean = true): DownloadReport =
+        withContext(Dispatchers.IO) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            refreshCached(context, "hfcc", hfccLock, force, 21600,
+                { !prefs.getString(HFCC_PREF_KEY, null).isNullOrBlank() }) { refreshHfccOnline(context) }
+        }
+
+    internal suspend fun refreshAoki(context: Context, force: Boolean = true): DownloadReport =
+        withContext(Dispatchers.IO) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            refreshCached(context, "aoki", aokiLock, force, 86400,
+                { !prefs.getString(AOKI_PREF_KEY, null).isNullOrBlank() }) { refreshAokiOnline(context) }
+        }
+
+    private suspend fun downloadEiBiOnline(context: Context): DownloadReport = withContext(Dispatchers.IO) {
         val season = currentSeasonCode()
         // Same original plain-text schedule used by ATS Mini; the seasonal CSV
         // endpoint has a different format and its TLS chain currently fails.
@@ -73,7 +124,7 @@ internal object SenderScheduleRepository {
         DownloadReport(true, "EiBi-Originaldaten erfolgreich gespeichert.", parsed.size)
     }
 
-    internal suspend fun refreshHfcc(context: Context): DownloadReport = withContext(Dispatchers.IO) {
+    private suspend fun refreshHfccOnline(context: Context): DownloadReport = withContext(Dispatchers.IO) {
         val address = "https://new.hfcc.org/data/b26/b26allx2.zip"
         val attempt = downloadHfccZip(address)
         val raw = attempt.first
@@ -89,7 +140,7 @@ internal object SenderScheduleRepository {
     }
 
 
-    internal suspend fun refreshAoki(context: Context): DownloadReport = withContext(Dispatchers.IO) {
+    private suspend fun refreshAokiOnline(context: Context): DownloadReport = withContext(Dispatchers.IO) {
         val attempt = downloadAokiZip(AOKI_B26_URL)
         val raw = attempt.first
             ?: return@withContext DownloadReport(false, "AOKI-B26-Download fehlgeschlagen: ${attempt.second}")
@@ -218,7 +269,7 @@ internal object SenderScheduleRepository {
         else "Letzter Download: $timestamp · Saison $season · $count Einträge"
     }
 
-    suspend fun search(context: Context, query: String, offlineOnly: Boolean, bandMeters: String = "Alle", languageFilter: String = "", limitResults: Boolean = true): SenderSearchResult =
+    suspend fun search(context: Context, query: String, offlineOnly: Boolean, bandMeters: String = "Alle", languageFilter: String = "", limitResults: Boolean = true, forceRefresh: Boolean = false, preferLiveCache: Boolean = false): SenderSearchResult =
         withContext(Dispatchers.IO) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val season = currentSeasonCode()
@@ -228,7 +279,7 @@ internal object SenderScheduleRepository {
 
             val entries: List<SenderScheduleEntry>
             val sourceMessage: String
-            if (offlineOnly) {
+            if (offlineOnly && !preferLiveCache) {
                 val raw = prefs.getString(cacheKey(season), null)
                 if (raw.isNullOrBlank()) {
                     return@withContext SenderSearchResult(emptyList(),
@@ -238,40 +289,27 @@ internal object SenderScheduleRepository {
                 entries = parse(raw)
                 sourceMessage = "Offline · EiBi $season"
             } else {
-                val cachedHfcc = prefs.getString(HFCC_PREF_KEY, null)
-                val attempt = downloadHfccZip("https://new.hfcc.org/data/b26/b26allx2.zip")
-                val hfccRaw = attempt.first ?: cachedHfcc
-                if (hfccRaw.isNullOrBlank()) {
-                    return@withContext SenderSearchResult(emptyList(),
-                        "HFCC-Livequelle nicht erreichbar: ${attempt.second}. Bitte Verbindung prüfen oder später erneut versuchen.",
-                        "HFCC")
-                }
-                val hfccEntries = HfccScheduleParser.parse(hfccRaw).entries
-                if (hfccEntries.size < 100) {
-                    return@withContext SenderSearchResult(emptyList(),
-                        "HFCC-Datensatz enthält zu wenige gültige Sendungen (${hfccEntries.size}).",
-                        "HFCC", hfccEntries.size)
-                }
-                if (attempt.first != null) {
-                    prefs.edit()
-                        .putString(HFCC_PREF_KEY, hfccRaw)
-                        .putString("hfcc_last_success", java.time.Instant.now().toString())
-                        .putInt("hfcc_last_count", hfccEntries.size)
-                        .apply()
-                }
+                // A failed refresh must never replace a validated local schedule.
+                val attempt = if (!offlineOnly) refreshHfcc(context, force = forceRefresh) else null
+                val hfccEntries = prefs.getString(HFCC_PREF_KEY, null)
+                    ?.let { HfccScheduleParser.parse(it).entries }.orEmpty()
                 val aokiEntries = prefs.getString(AOKI_PREF_KEY, null)
                     ?.let { AokiScheduleParser.parse(it).entries }.orEmpty()
-                // Prefer AOKI's named transmitter sites and coordinates when a schedule row overlaps.
-                entries = (aokiEntries + hfccEntries).distinctBy {
+                val combined = (aokiEntries + hfccEntries).distinctBy {
                     "${it.frequencyKHz}|${it.timeUtc}|${it.station.lowercase()}|${it.transmitter.lowercase()}"
                 }
-                sourceMessage = if (attempt.first != null) {
-                    if (aokiEntries.isNotEmpty()) "AOKI B26 + HFCC B26 · HFCC live aktualisiert"
-                    else "HFCC B26 · live aktualisiert"
-                } else {
-                    if (aokiEntries.isNotEmpty()) "AOKI B26 + HFCC B26 · HFCC Cache"
-                    else "HFCC B26 · lokaler Cache (Liveabruf: ${attempt.second})"
-                }
+                val eibi = if (combined.isEmpty()) prefs.getString(cacheKey(season), null)?.let { parse(it) }.orEmpty() else emptyList()
+                entries = combined.ifEmpty { eibi }
+                if (entries.isEmpty()) return@withContext SenderSearchResult(emptyList(),
+                    "Kein Sendeplan verfügbar. ${attempt?.message.orEmpty()}", "Sendeplan")
+                val names = listOfNotNull("AOKI B26".takeIf { aokiEntries.isNotEmpty() },
+                    "HFCC B26".takeIf { hfccEntries.isNotEmpty() }, "EiBi $season".takeIf { eibi.isNotEmpty() })
+                sourceMessage = names.joinToString(" + ") + " · " +
+                    (if (offlineOnly) "Offline · lokaler Cache" else attempt?.message.orEmpty()) +
+                    listOf("aoki" to aokiEntries.isNotEmpty(), "hfcc" to hfccEntries.isNotEmpty(), "eibi" to eibi.isNotEmpty())
+                        .filter { it.second }.joinToString("") { (key, _) ->
+                            prefs.getString("${key}_last_success", null)?.let { " · ${key.uppercase()}: $it" }.orEmpty()
+                        }
             }
 
             val matches = entries.asSequence()
