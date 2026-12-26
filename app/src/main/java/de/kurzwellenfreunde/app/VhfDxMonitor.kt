@@ -122,7 +122,7 @@ internal class VhfDxRepository(context: Context) {
         if (!enabled) cache.edit().remove("weather_body").remove("weather_at").remove("weather_region").apply()
     }
 
-    suspend fun refresh(offline: Boolean, region: DxRegion?, weatherEnabled: Boolean, force: Boolean = false): DxSnapshot = withContext(Dispatchers.IO) {
+    suspend fun refresh(offline: Boolean, region: DxRegion?, weatherEnabled: Boolean, force: Boolean = false, includeWspr: Boolean = true): DxSnapshot = withContext(Dispatchers.IO) {
         refreshLock.withLock {
         val now = Instant.now()
         val cacheOnly = offline || settings.getBoolean("offline_mode", false)
@@ -130,7 +130,7 @@ internal class VhfDxRepository(context: Context) {
             "FROM wspr.rx WHERE time > now() - INTERVAL 6 HOUR AND time <= now() AND band IN (144,432) " +
             "AND rx_lat BETWEEN 35 AND 72 AND rx_lon BETWEEN -15 AND 35 AND tx_lat BETWEEN 35 AND 72 AND tx_lon BETWEEN -15 AND 35 " +
             "AND distance BETWEEN 100 AND 2500 GROUP BY band FORMAT JSON"
-        val wspr = source("wspr", "https://db1.wspr.live/?query=" + URLEncoder.encode(sql, "UTF-8"),
+        val wspr = if (!includeWspr) DxSource<Map<Int, WsprSummary>>(null) else source("wspr", "https://db1.wspr.live/?query=" + URLEncoder.encode(sql, "UTF-8"),
             cacheOnly, now, if (force) 0 else 300, 3600, null) { raw -> parseWspr(raw) }
         currentCoroutineContext().ensureActive()
         val es = source("es", "https://prop.kc2g.com/api/stations.json?maxage=3600",

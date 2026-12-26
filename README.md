@@ -41,3 +41,5 @@ Unter **Mehr** ist die Startaktualisierung standardmäßig aktiv (abschaltbar). 
 
 ## Funkwerkzeuge und DX-Roadmap
 Unter **Mehr → Antennenlängenrechner** kannst du offline Wellen- und Drahtlängen sowie die ungefähren Frequenzen für vorhandenen Draht berechnen. Einheiten kHz/MHz, einstellbarer Verkürzungsfaktor, Dipol-Gesamt- und Schenkellänge. Keine Empfangs- oder Anpassungsgarantie. [Weitere bestätigte Ideen und Prüfplan](docs/FUNKWERKZEUGE_ROADMAP.md).
+
+**DX-Radar (UKW, 2 m, 70 cm):** freiwillige Benachrichtigung für frische regionale Tropo-/Sporadic-E-Indikatoren, mit Bandwahl, Schwelle, Intervall und Ruhezeit. Kein bestätigter lokaler Empfang, keine Hintergrund-Ortung. Details: [DX-Radar](docs/DX_RADAR.md).

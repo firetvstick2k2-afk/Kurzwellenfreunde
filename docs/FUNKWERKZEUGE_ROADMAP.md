@@ -9,12 +9,13 @@ Andre hat die fünf vorgeschlagenen Erweiterungen bestätigt, zusätzlich zu Log
 - [x] Umkehrrechnung: vorhandene Drahtlänge als λ/4 bzw. λ/2, Frequenz aus c × Faktor × Anteil / Länge. Beispiel 10 m bei 95 %: rund 7,120 MHz (Viertelwelle) und 14,240 MHz (Halbwelle).
 - [x] Eingabegrenzen und Fehlermeldungen, cm/m-Ausgabe, reine Geometrie statt irreführender Empfangs- oder Anpassungsversprechen. Der Verkürzungsfaktor für einen Draht ist nicht identisch mit der Geschwindigkeitsangabe eines Koaxkabels.
 - [x] Drei JVM-Prüffälle: bekannte HF/UKW-Werte einschließlich Dipol, Umkehrung, Dezimalzeichen, Einheiten, ungültige Werte.
-- [ ] Automatische CI und APK verifizieren; Gerätetest auf kleinen Bildschirmen, beide Rechenrichtungen und Offline-Modus.
+- [x] #100 CI (51988992432) erfolgreich: native Tests, JVM-Prüfungen und APK-Veröffentlichung; SHA-256 888a58bdfe9b87bdd949aec64e8753ca7ec46935f7545100f91163e5e94d7dab.
+- [ ] Gerätetest auf kleinen Bildschirmen, beide Rechenrichtungen und Offline-Modus.
 
 Quellen: [ITU-T K.91](https://www.itu.int/epublications/publication/itu-t-k-91-2024-01-guidance-for-assessment-evaluation-and-monitoring-of-human-exposure-to-radio-frequency-electromagnetic-fields), [ARRL Single Band Dipoles](https://www.arrl.org/single-band-dipoles), [ARRL rechnerische Beispiele mit 95 % Verkürzung](https://www.arrl.org/news/amateur-radio-quiz-calculation-calisthenics), [ARRL Electrical Safety](https://www.arrl.org/electrical-safety). Keine fremden Grafiken oder Quelldaten übernommen.
 
 ## Nächste Pakete (offen, von Andre bestätigt)
-1. [ ] **DX-Radar**: freiwillige Benachrichtigung, insbesondere UKW (Tropo/Sporadic-E), zusätzlich 2 m/70 cm und HF. Bestehende Modelle und Beobachtungen strikt unterscheiden; nur aktuelle positive Indizien, keine Meldung bei fehlenden Daten. Bandwahl, Schwelle, Ruhezeiten, Aktualisierungsintervall, Entprellung und nachvollziehbare Zeit/Quelle. Standort ausschließlich gespeichertes QTH, Tropo-Einwilligung und Offline-Modus beachten. Keine Hintergrund-Ortung; Android-Hintergrundarbeit ist zeitlich nicht garantiert. Zuerst zuverlässige lokale Radarauswertung, dann opt-in Hintergrundprüfung mit Systembenachrichtigung.
+1. [~] **DX-Radar** (erste Stufe UKW/2 m/70 cm umgesetzt, HF noch offen): freiwillige Benachrichtigung, insbesondere UKW (Tropo/Sporadic-E), zusätzlich 2 m/70 cm und HF. Bestehende Modelle und Beobachtungen strikt unterscheiden; nur aktuelle positive Indizien, keine Meldung bei fehlenden Daten. Bandwahl, Schwelle, Ruhezeiten, Aktualisierungsintervall, Entprellung und nachvollziehbare Zeit/Quelle. Standort ausschließlich gespeichertes QTH, Tropo-Einwilligung und Offline-Modus beachten. Keine Hintergrund-Ortung; Android-Hintergrundarbeit ist zeitlich nicht garantiert. Zuerst zuverlässige lokale Radarauswertung, dann opt-in Hintergrundprüfung mit Systembenachrichtigung.
 2. [ ] **Logbuch**: manuelle SWL-/CB-/AFU-Einträge (Zeit UTC, Frequenz, Modus, Rufzeichen/Sender, RST/SINPO, QTH, Bemerkung); editierbar, löschbar, lokal und exportierbar. Vorschläge aus Sender-/LIVE-Ansicht als Vorausfüllung, keine behaupteten Empfangsbestätigungen. Eigene Rufzeichen aus #99.
 3. [ ] **QSL-Karten**: aus einem bestätigten eigenen Logbuch-Eintrag, eigene Vorlagen, lokale Vorschau und Export, keine automatische externe Übermittlung.
 4. [ ] **Weltkarte**: gespeichertes QTH, Quellen-Senderstandort und geodätische Entfernung/Richtung; tatsächliche Logbuch-Empfangsverbindung von modellierter Strecke unterscheiden. Kartenanbieter/Lizenz und offline-taugliche Darstellung vorab klären.
@@ -25,3 +26,5 @@ Quellen: [ITU-T K.91](https://www.itu.int/epublications/publication/itu-t-k-91-2
 
 ## Stand
 #99 Startautomatik/Rufzeichen von Andre am 26.12. am Gerät bestätigt. Main bleibt unangetastet. Keine manuellen Builds, Actions oder Hardwaretests.
+
+DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RADAR.md). Kein HF-Radar aus nicht lokalen Modellwerten vortäuschen.

@@ -101,6 +101,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { KurzwellenfreundeTheme { KurzwellenfreundeApp() } }
     }
+    override fun onResume() {
+        super.onResume()
+        DxRadarScheduler.synchronize(applicationContext)
+    }
 }
 
 private val RadioColors = darkColorScheme(
@@ -151,6 +155,10 @@ private fun KurzwellenfreundeApp() {
 
     val revision = rememberPreferenceRevision(preferences)
     val autoRefresh = remember(revision) { preferences.getBoolean("startup_refresh_enabled", true) }
+    val radarSettings = remember(revision) { RadarSettings.read(preferences) }
+    LaunchedEffect(offlineMode, radarSettings.enabled, radarSettings.interval, radarSettings.bands) {
+        DxRadarScheduler.synchronize(context.applicationContext)
+    }
     val gpsEnabled = remember(revision) { preferences.getBoolean("live_gps_auto_enabled", false) }
     val tropoEnabled = remember(revision) { preferences.getBoolean("vhf_tropo_enabled", false) }
     val appContext = context.applicationContext
@@ -982,6 +990,7 @@ private fun MoreScreen(offlineMode: Boolean, startupMessage: String, onRefreshAl
     ) {
         Text("Mehr", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("Einstellungen und weitere Funkwerkzeuge.")
+        DxRadarCard(offlineMode)
         AntennaCalculatorCard()
         var hfcastStatus by rememberSaveable { mutableStateOf("Native HFcast wird geprüft …") }
         var hfcastProbeStatus by rememberSaveable { mutableStateOf("JNI-Aufruf noch nicht getestet.") }
