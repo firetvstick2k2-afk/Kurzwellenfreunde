@@ -51,7 +51,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -139,7 +145,7 @@ private fun KurzwellenfreundeTheme(content: @Composable () -> Unit) {
 
 private enum class AppTab(val label: String) {
     HOME("Start"), BAND_MONITOR("HF"), LIVE("LIVE"), SEARCH("Sender"),
-    LOGBOOK("Logbuch"), ANTENNA("Antenne"), MORE("Mehr")
+    LOGBOOK("Logbuch"), ANTENNA("Antenne"), TEF("TEF"), MORE("Mehr")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,7 +158,8 @@ private fun KurzwellenfreundeApp() {
     }
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     var logPrefill by remember { mutableStateOf<SenderScheduleEntry?>(null) }
-    val openLog: (SenderScheduleEntry) -> Unit = { entry -> logPrefill = entry; selectedTab = AppTab.LOGBOOK }
+    var tefPrefill by remember { mutableStateOf<TefTelemetry?>(null) }
+    val openLog: (SenderScheduleEntry) -> Unit = { entry -> tefPrefill=null; logPrefill = entry; selectedTab = AppTab.LOGBOOK }
     val context = LocalContext.current
     val preferences = remember {
         context.getSharedPreferences("kurzwellenfreunde_settings", Context.MODE_PRIVATE)
@@ -304,9 +311,13 @@ private fun KurzwellenfreundeApp() {
         bottomBar = {
             NavigationBar {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val itemWidth = maxOf(58.dp, maxWidth / AppTab.entries.size.toFloat())
                     val navScroll = rememberScrollState()
                     val density = LocalDensity.current
+                    val measurer = rememberTextMeasurer()
+                    val labelStyle = MaterialTheme.typography.labelMedium
+                    val widestLabel = AppTab.entries.maxOf { measurer.measure(AnnotatedString(it.label), style=labelStyle, maxLines=1).size.width }
+                    val labelWidth = with(density) { widestLabel.toDp() }
+                    val itemWidth = maxOf(72.dp, labelWidth + 18.dp, maxWidth / AppTab.entries.size.toFloat())
                     val itemPx = with(density) { itemWidth.roundToPx() }
                     val viewportPx = with(density) { maxWidth.roundToPx() }
                     LaunchedEffect(selectedTab,itemPx,viewportPx) {
@@ -328,13 +339,23 @@ private fun KurzwellenfreundeApp() {
                                 AppTab.LIVE -> Icons.Filled.RssFeed
                                 AppTab.LOGBOOK -> Icons.Filled.MenuBook
                                 AppTab.ANTENNA -> Icons.Filled.Build
+                                AppTab.TEF -> Icons.Filled.Radio
                                 AppTab.MORE -> Icons.Filled.Settings
                             }
-                            Row(Modifier.width(itemWidth)) {
-                                NavigationBarItem(selected = selectedTab == tab,
-                                    onClick = { selectedTab = tab },
-                                    icon = { Icon(icon, contentDescription = tab.label) },
-                                    label = { Text(tab.label, maxLines = 1) })
+                            val selected=selectedTab==tab
+                            val tint=if(selected)MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            Column(
+                                Modifier.width(itemWidth).selectable(selected=selected, role=Role.Tab, onClick={selectedTab=tab})
+                                    .padding(vertical=10.dp),
+                                horizontalAlignment=Alignment.CenterHorizontally,
+                                verticalArrangement=Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(Modifier.width(56.dp).height(32.dp)
+                                    .background(if(selected)MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,RoundedCornerShape(18.dp)),
+                                    contentAlignment=Alignment.Center) {
+                                    Icon(icon,contentDescription=null,modifier=Modifier.size(24.dp),tint=tint)
+                                }
+                                Text(tab.label,style=labelStyle,color=tint,maxLines=1,softWrap=false,textAlign=TextAlign.Center)
                             }
                         }
                     }
@@ -355,7 +376,10 @@ private fun KurzwellenfreundeApp() {
                 AppTab.SEARCH -> SenderSearchScreen(offlineMode, openLog)
                 AppTab.LIVE -> LiveOnAirScreen(offlineMode, gpsPending, gpsMessage, revision, openLog)
                 AppTab.BAND_MONITOR -> BandOpeningMonitorScreen(offlineMode, bandRepo)
-                AppTab.LOGBOOK -> RadioLogbookScreen(logPrefill) { logPrefill = null }
+                AppTab.LOGBOOK -> RadioLogbookScreen(logPrefill,tefPrefill) { logPrefill = null;tefPrefill=null }
+                AppTab.TEF -> TefDxScreen(preferences.getString("location_value","").orEmpty().takeIf{
+                    preferences.getString("location_type","") in listOf("gps","locator")
+                }.orEmpty(),onLog={telemetry->logPrefill=null;tefPrefill=telemetry;selectedTab=AppTab.LOGBOOK})
                 AppTab.ANTENNA -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Antenne",fontSize=26.sp,fontWeight=FontWeight.Bold)

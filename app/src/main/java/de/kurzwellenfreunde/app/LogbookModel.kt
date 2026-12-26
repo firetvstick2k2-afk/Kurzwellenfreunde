@@ -107,3 +107,10 @@ internal object LogbookCsv {
             entry.ownCall,entry.ownQth,entry.otherQth,entry.country,entry.site,entry.language,entry.report,entry.receivedReport,entry.notes,entry.pi,entry.ps,entry.signal,entry.rxLat,entry.rxLon,entry.txLat,entry.txLon))
     }
 }
+
+/** Transfer only receiver observations; a station identity/mast still needs confirmation. */
+internal fun RadioLogDraft.withTefTelemetry(telemetry:TefTelemetry,now:LocalDateTime=LocalDateTime.now(ZoneOffset.UTC)):RadioLogDraft =
+    copy(type="UKW-DX",frequency=telemetry.mhz.toString(),pi=telemetry.pi,ps=telemetry.ps,
+        station=telemetry.ps,signal=telemetry.dbuv?.toString().orEmpty(),mode="FM",
+        date=now.toLocalDate().toString(),time=now.format(DateTimeFormatter.ofPattern("HH:mm")),
+        otherQth="",country="",site="",txLat="",txLon="")

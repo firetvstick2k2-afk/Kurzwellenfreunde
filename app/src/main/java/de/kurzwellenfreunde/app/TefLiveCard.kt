@@ -70,13 +70,14 @@ private fun openTefPort(port:Int,network:Network?):Pair<DatagramSocket,Boolean>{
 }
 
 @Composable
-internal fun TefLiveCard(onUse:(TefTelemetry)->Unit){
+internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,actionLabel:String="Live-Daten in Entwurf übernehmen",onUse:(TefTelemetry)->Unit){
     val context=LocalContext.current
     val prefs=remember{context.getSharedPreferences("tef_live",Context.MODE_PRIVATE)}
     var ip by rememberSaveable{mutableStateOf(prefs.getString("ip","").orEmpty())}
     var manualSource by remember{mutableStateOf<String?>(null)}
     // Entering a new UKW editor starts passive local discovery. No probes or commands.
-    var active by remember{mutableStateOf(true)}
+    var active by remember{mutableStateOf(startAutomatically)}
+    var showDetails by rememberSaveable{mutableStateOf(!hero)}
     var snapshot by remember{mutableStateOf<FreshTef?>(null)}
     var status by remember{mutableStateOf(TefStatus())}
     var error by remember{mutableStateOf("")}
@@ -163,7 +164,7 @@ internal fun TefLiveCard(onUse:(TefTelemetry)->Unit){
     Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
             Text("TEF6686 · Live-Daten",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
-            Text("Radio und Handy im selben WLAN oder Handy-Hotspot. StationList Client IP im Radio = IP des Handys. Automatische Erkennung über UDP 9100 und 9030. TEF Logger ganz schließen.",style=MaterialTheme.typography.bodySmall)
+            if(!hero||snapshot==null||showDetails)Text("Radio und Handy im selben WLAN oder Handy-Hotspot. StationList Client IP im Radio = IP des Handys. Automatische Erkennung über UDP 9100 und 9030. TEF Logger ganz schließen.",style=MaterialTheme.typography.bodySmall)
             if(!active){
                 Button(onClick={error="";manualSource=null;active=true},modifier=Modifier.fillMaxWidth()){Text("TEF automatisch finden")}
                 OutlinedTextField(ip,{ip=it.take(15)},label={Text("Radio-IP (optional)")},singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -178,18 +179,26 @@ internal fun TefLiveCard(onUse:(TefTelemetry)->Unit){
                 else Text("Suche nach lokalem TEF …")
                 val current=snapshot
                 if(current!=null){
-                    Text(String.format(Locale.GERMANY,"%.2f MHz",current.data.mhz),fontWeight=FontWeight.Bold)
-                    Text(listOf("PI: "+current.data.pi.ifBlank{"–"},"PS: "+current.data.ps.ifBlank{"–"},current.data.dbuv?.let{"$it dBµV"}?:"Pegel: –").joinToString(" · "))
+                    Text(String.format(Locale.GERMANY,"%.2f MHz",current.data.mhz),fontWeight=FontWeight.Bold,
+                        style=if(hero)MaterialTheme.typography.headlineLarge else MaterialTheme.typography.bodyLarge,
+                        color=if(hero)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    if(hero){
+                        Text(current.data.ps.ifBlank{"Noch kein RDS-Sendername"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                        Text("PI: "+current.data.pi.ifBlank{"–"}+"  ·  "+(current.data.dbuv?.let{String.format(Locale.GERMANY,"%.1f dBµV",it)}?:"Pegel: –"))
+                    }else Text(listOf("PI: "+current.data.pi.ifBlank{"–"},"PS: "+current.data.ps.ifBlank{"–"},current.data.dbuv?.let{"$it dBµV"}?:"Pegel: –").joinToString(" · "))
                     Text(if(current.port==9030)"StationList 9030 · Teilmeldungen; Werte am Radio vergleichen." else "Logger 9100",style=MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick={
                         if(SystemClock.elapsedRealtime()-current.received<=6_000)onUse(current.data)
-                    },modifier=Modifier.fillMaxWidth()){Text("Live-Daten in Entwurf übernehmen")}
+                    },modifier=Modifier.fillMaxWidth()){Text(actionLabel)}
                 }else if(status.legacy>0)Text("StationList-Daten vorhanden. Bitte einmal den Sender am TEF wechseln und zurückschalten, damit die Frequenz neu gesendet wird.",style=MaterialTheme.typography.bodySmall)
                 else Text("Warte auf frische Daten vom Radio.",style=MaterialTheme.typography.bodySmall)
-                Text("${status.network} · 9100: ${status.modern} · 9030: ${status.legacy} · Unbekannt: ${status.rejected}",style=MaterialTheme.typography.bodySmall)
-                if(status.other>0)Text("Weitere IPs ignoriert: ${status.other} Pakete.",style=MaterialTheme.typography.bodySmall)
-                if(status.hint.isNotBlank())Text(status.hint,style=MaterialTheme.typography.bodySmall)
-                if(status.unavailable.isNotBlank())Text("Port belegt oder nicht verfügbar: ${status.unavailable}.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                if(hero&&snapshot!=null)TextButton(onClick={showDetails=!showDetails}){Text(if(showDetails)"Verbindungsdetails ausblenden" else "Verbindungsdetails anzeigen")}
+                if(!hero||showDetails||snapshot==null){
+                    Text("${status.network} · 9100: ${status.modern} · 9030: ${status.legacy} · Unbekannt: ${status.rejected}",style=MaterialTheme.typography.bodySmall)
+                    if(status.other>0)Text("Weitere IPs ignoriert: ${status.other} Pakete.",style=MaterialTheme.typography.bodySmall)
+                    if(status.hint.isNotBlank())Text(status.hint,style=MaterialTheme.typography.bodySmall)
+                    if(status.unavailable.isNotBlank())Text("Port belegt oder nicht verfügbar: ${status.unavailable}.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                }
             }
             if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
             Text("Nur lokaler Empfang, keine Fernsteuerung, kein automatisches Speichern und kein Hochladen. Beim Verlassen endet die Verbindung.",style=MaterialTheme.typography.bodySmall)

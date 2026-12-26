@@ -28,4 +28,19 @@ class UkwDxLogTest {
         val old=LogbookCsv.row(listOf("SWL","2026-12-26","19:00","6070","Test","","AM","","JO31TV","","","","","","",""))
         assertEquals(1,LogbookCsvImport.parse(LogbookCsv.row(LogbookCsv.legacyHeader)+"\n"+old).entries.size)
     }
+    @Test fun liveTefHandoffClearsOldMast(){
+        val live=TefTelemetry(95.4,"D399","MUENSTER",42.5)
+        val current=draft.copy(ownCall="TEST",ownQth="JO31TW",otherQth="JO41AA",country="D",site="Old")
+            .withTefTelemetry(live,java.time.LocalDateTime.of(2026,12,26,20,43))
+        assertEquals("UKW-DX",current.type)
+        assertEquals("95.4",current.frequency)
+        assertEquals("D399",current.pi);assertEquals("MUENSTER",current.ps);assertEquals("MUENSTER",current.station)
+        assertEquals("42.5",current.signal)
+        assertEquals("2026-12-26",current.date);assertEquals("20:43",current.time)
+        assertEquals("TEST",current.ownCall);assertEquals("JO31TW",current.ownQth)
+        assertEquals("52",current.rxLat);assertEquals("7",current.rxLon)
+        assertEquals("",current.txLat);assertEquals("",current.txLon);assertEquals("",current.otherQth)
+        assertEquals("",current.site);assertEquals("",current.country)
+        assertNull(QthMath.logPath(current.toEntry()!!))
+    }
 }

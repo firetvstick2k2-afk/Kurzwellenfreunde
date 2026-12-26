@@ -35,7 +35,7 @@ private val RadioDraftSaver = listSaver<RadioLogDraft,String>(
 )
 
 @Composable
-internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed: () -> Unit) {
+internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, tefPrefill:TefTelemetry?=null, onPrefillConsumed: () -> Unit) {
     val context = LocalContext.current
     val repo = remember { LogbookRepository.get(context) }
     val prefs = remember { context.getSharedPreferences("kurzwellenfreunde_settings",android.content.Context.MODE_PRIVATE) }
@@ -53,6 +53,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
     var query by rememberSaveable { mutableStateOf("") }
     var typeFilter by rememberSaveable { mutableStateOf("Alle") }
     var receivedPrefill by rememberSaveable { mutableStateOf(false) }
+    var receivedTefPrefill by rememberSaveable { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<RadioLogEntry>>(emptyList()) }
     var revision by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
@@ -64,9 +65,13 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
     var importPreview by remember { mutableStateOf<LogbookImportPreview?>(null) }
     val scope=rememberCoroutineScope()
 
-    LaunchedEffect(prefill) {
-        if(prefill != null) {
-            draft = newDraft("SWL",prefill);editing=true;receivedPrefill=true;error=""
+    LaunchedEffect(prefill,tefPrefill) {
+        if(tefPrefill!=null){
+            draft=newDraft("UKW-DX").withTefTelemetry(tefPrefill)
+            typeFilter="UKW-DX";editing=true;receivedPrefill=false;receivedTefPrefill=true;error=""
+            onPrefillConsumed()
+        }else if(prefill != null) {
+            draft = newDraft("SWL",prefill);editing=true;receivedPrefill=true;receivedTefPrefill=false;error=""
             onPrefillConsumed()
         }
     }
@@ -118,7 +123,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
     if(editing) {
         BackHandler(enabled=!busy){editing=false;error=""}
         RadioLogEditor(draft=draft,onChange={draft=it},busy=busy,
-            prefilled=receivedPrefill,error=error,onCancel={editing=false;error=""},onSave={
+            prefilled=receivedPrefill,tefPrefilled=receivedTefPrefill,error=error,onCancel={editing=false;receivedTefPrefill=false;error=""},onSave={
                 val invalid=draft.validate()
                 val entry=draft.toEntry()
                 if(invalid!=null||entry==null) error=invalid ?: "Eingaben überprüfen."
@@ -126,7 +131,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
                     busy=true;error=""
                     scope.launch {
                         try {
-                            repo.save(entry);editing=false;receivedPrefill=false;message="Eintrag gespeichert.";revision++
+                            repo.save(entry);editing=false;receivedPrefill=false;receivedTefPrefill=false;message="Eintrag gespeichert.";revision++
                         } catch(cancelled:CancellationException){throw cancelled}
                         catch(_:Exception){error="Eintrag konnte nicht gespeichert werden."}
                         finally{busy=false}
@@ -162,7 +167,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
             Text("Dein persönliches Funk-Tagebuch · nur lokal gespeichert.")
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 listOf("UKW-DX" to "＋ UKW-DX", "SWL" to "＋ Gehört", "CB" to "＋ CB-QSO", "AFU" to "＋ AFU-QSO").forEach{(kind,label)->
-                    Button(enabled=!busy,onClick={draft=newDraft(kind);typeFilter=kind;editing=true;receivedPrefill=false;error=""}){Text(label)}
+                    Button(enabled=!busy,onClick={draft=newDraft(kind);typeFilter=kind;editing=true;receivedPrefill=false;receivedTefPrefill=false;error=""}){Text(label)}
                 }
             }
             OutlinedTextField(query,{query=it.take(120)},label={Text("Logbuch durchsuchen")},singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -200,7 +205,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
                     if(entry.notes.isNotBlank())Text(entry.notes.take(160)+if(entry.notes.length>160)" …" else "",style=MaterialTheme.typography.bodySmall)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         TextButton(enabled=!busy,onClick={qslId=entry.id}){Text("QSL-Karte")}
-                        TextButton(enabled=!busy,onClick={draft=RadioLogDraft.from(entry);editing=true;receivedPrefill=false;error=""}){Text("Bearbeiten")}
+                        TextButton(enabled=!busy,onClick={draft=RadioLogDraft.from(entry);editing=true;receivedPrefill=false;receivedTefPrefill=false;error=""}){Text("Bearbeiten")}
                         TextButton(enabled=!busy,onClick={deleteTarget=entry}){Text("Löschen")}
                     }
                 }
@@ -212,12 +217,13 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
 
 @Composable
 private fun RadioLogEditor(draft:RadioLogDraft,onChange:(RadioLogDraft)->Unit,busy:Boolean,
-    prefilled:Boolean,error:String,onCancel:()->Unit,onSave:()->Unit) {
+    prefilled:Boolean,tefPrefilled:Boolean,error:String,onCancel:()->Unit,onSave:()->Unit) {
     val context=LocalContext.current
     Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text(if(draft.id==0L)"Neuer Logbucheintrag" else "Eintrag bearbeiten",fontSize=22.sp,fontWeight=FontWeight.Bold)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             if(prefilled) Text("Aus Sendeplandaten vorausgefüllt. Bitte eigenen Empfang, Zeit und Angaben prüfen – der Sendeplan bestätigt keinen Empfang.",color=MaterialTheme.colorScheme.primary)
+            if(tefPrefilled) Text("Live-Schnappschuss aus TEF DX-Logger übernommen. Bitte Sendemast und Sendername prüfen, dann speichern.",color=MaterialTheme.colorScheme.primary)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 listOf("UKW-DX","SWL","CB","AFU").forEach{type->FilterChip(selected=draft.type==type,onClick={
                     if(type!=draft.type){
@@ -237,12 +243,8 @@ private fun RadioLogEditor(draft:RadioLogDraft,onChange:(RadioLogDraft)->Unit,bu
             OutlinedTextField(draft.frequency,{onChange(draft.copy(frequency=it.take(24)))},label={Text(if(draft.type=="UKW-DX")"Frequenz (MHz)" else "Frequenz (kHz)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
             Field(if(draft.type=="UKW-DX")"Sendername" else if(draft.type=="SWL")"Sender / gehörtes Rufzeichen" else "Gegenstation / Rufzeichen",draft.station,120){onChange(draft.copy(station=it))}
             if(draft.type=="UKW-DX"){
-                if(draft.id==0L)TefLiveCard{telemetry->
-                    val now=java.time.LocalDateTime.now(ZoneOffset.UTC)
-                    onChange(draft.copy(frequency=telemetry.mhz.toString(),pi=telemetry.pi,ps=telemetry.ps,
-                        station=telemetry.ps,signal=telemetry.dbuv?.toString().orEmpty(),mode="FM",
-                        date=now.toLocalDate().toString(),time=now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
-                        otherQth="",country="",site="",txLat="",txLon=""))
+                if(draft.id==0L)TefLiveCard(startAutomatically=!tefPrefilled){telemetry->
+                    onChange(draft.withTefTelemetry(telemetry))
                 }
                 Field("RDS PI (optional, 4 Hex-Zeichen)",draft.pi,4){onChange(draft.copy(pi=it.uppercase(Locale.ROOT)))}
                 Field("RDS PS (optional)",draft.ps,8){onChange(draft.copy(ps=it))}

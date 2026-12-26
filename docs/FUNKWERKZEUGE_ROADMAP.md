@@ -47,3 +47,6 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 - [~] TEF-Verbindung: Original-Logger funktioniert auf demselben Hotspot. CSV-Datumsfelder korrigiert, StationList 9030, automatische passive IP-Erkennung und Empfangsdiagnostik ergänzt; CI/erneuter Gerätetest offen. Siehe UKW_DX_LOG.md.
 
 - [~] #110 CI erfolgreich; 22-Felder-UDP-9100-Empfang am Gerät bestätigt, Dateninterpretation noch nicht. #111 strukturelle CSV-Auswertung ergänzt; erneute CI/Gerätetest offen.
+
+- [x] #111 CI und TEF6686-Hotspot-Gerätetest bestätigt: 36 Pakete, 0 unbekannt; Frequenz, PI, PS und Pegel korrekt dargestellt.
+- [~] #112 eigener TEF DX-Logger-Reiter plus gleichmäßig zentrierte Navigation; CI/Gerätetest offen. Karte, Senderkandidaten, später TEF-/ATS-Mini-Fernsteuerung und gemeinsames Log geplant (siehe UKW_DX_LOG.md).
