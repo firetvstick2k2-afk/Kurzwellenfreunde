@@ -53,3 +53,5 @@ Unter **Antenne** in der unteren Leiste kannst du offline Wellen- und Drahtläng
 **Weltkarte:** aus LIVE und der Sender-Suche aufrufbar. Tatsächlich hinterlegte Senderkoordinaten, eigene QTH-Rastermitte, geografische Startrichtung und Großkreisweg. Offline-Grundkarte aus Natural Earth, keine Kartendienst-Anmeldung oder Koordinatenübertragung. [Details](docs/WELTKARTE.md).
 
 **Updatefähige APK:** ab dem ersten fest signierten Build dieselbe Paket-ID, fortlaufende CI-Buildnummer und geprüfter Signaturschlüssel. Bei Wechsel von vorherigen Debug-APKs ist ggf. einmalig eine Neuinstallation nötig; vorher Logbuch-CSV exportieren, danach wieder einlesen. [Details](docs/APK_SIGNIERUNG.md).
+
+**Senderwecker:** in LIVE oder Sender am gewünschten Sendeplaneintrag eine freiwillige lokale Erinnerung auswählen. UTC/Ortszeit, Vorlauf und optional mehrere Tage; gespeicherte Erinnerungen unter Mehr. [Details](docs/SENDERWECKER.md).

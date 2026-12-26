@@ -19,7 +19,7 @@ Quellen: [ITU-T K.91](https://www.itu.int/epublications/publication/itu-t-k-91-2
 2. [~] **Logbuch** (lokales Grundpaket umgesetzt; Import/QSL/Statistik folgen): manuelle SWL-/CB-/AFU-Einträge (Zeit UTC, Frequenz, Modus, Rufzeichen/Sender, RST/SINPO, QTH, Bemerkung); editierbar, löschbar, lokal und exportierbar. Vorschläge aus Sender-/LIVE-Ansicht als Vorausfüllung, keine behaupteten Empfangsbestätigungen. Eigene Rufzeichen aus #99.
 3. [~] **QSL-Karten** (eigene digitale Karte aus Logbuch, PNG und Teilen umgesetzt; Empfangsarchiv offen): aus einem bestätigten eigenen Logbuch-Eintrag, eigene Vorlagen, lokale Vorschau und Export, keine automatische externe Übermittlung.
 4. [~] **Weltkarte** (Senderstandorte und Großkreiswege umgesetzt, eigene Logbuchwege später): gespeichertes QTH, Quellen-Senderstandort und geodätische Entfernung/Richtung; tatsächliche Logbuch-Empfangsverbindung von modellierter Strecke unterscheiden. Kartenanbieter/Lizenz und offline-taugliche Darstellung vorab klären.
-5. [ ] **Senderwecker**: Favorit und Sendeplan auswählen, freiwillige lokale Benachrichtigung vor Beginn, korrekt nach UTC, Wochentagen und Nachtsprung; Terminprüfung bei geändertem Sendeplan. Android-Einschränkungen bei exaktem Alarm beachten.
+5. [~] **Senderwecker** (lokale Erinnerungen umgesetzt, Geräteprüfung offen): Favorit und Sendeplan auswählen, freiwillige lokale Benachrichtigung vor Beginn, korrekt nach UTC, Wochentagen und Nachtsprung; Terminprüfung bei geändertem Sendeplan. Android-Einschränkungen bei exaktem Alarm beachten.
 6. [~] **Weitere Funkwerkzeuge**: Maidenhead-Umrechnung und Streckenrechner umgesetzt; Bandpläne mit landesspezifischen Quelldaten und bekannte Empfangs-/Decoderfrequenzen, keine unbelegten Sendefreigaben.
 7. [~] **DX-Statistik** (Grundpaket umgesetzt): aus eigenen Logbucheinträgen empfangene Länder, größte Entfernung, Bands und persönliche Rekorde. Fehlende Koordinaten nicht raten.
 8. [ ] **Internet-PTT**: zurückgestellt bis zum Ende. Cloudflare Realtime bei Recherche 1.000 GB/Monat gemeinsam für SFU/TURN kostenfrei, danach verbrauchsabhängig; LiveKit Build 5.000 Teilnehmerminuten/Monat mit harter Freigrenze. Kostenkontrolle, Authentifizierung, Betrieb und Datenschutz vor Umsetzung klären; kein RF-Senden, keine Kostenfreigabe. Andre möchte erst die Kern-App fertigstellen.
@@ -36,3 +36,7 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 #104 grün (CI 51992511237), Locator und DX-Statistik APK verifiziert, SHA-256 c38986cb84e1e7500b41af53f2b304a708f725122d432dbb52eebbc182556e2d. Gerätetest offen.
 
 #105 grün (CI 51993140767), Weltkarte APK verifiziert, SHA-256 3e0aa57131ec84cc5ac6d6a54737c5c5e5efb3380ebddb29902ef4ab762712a0. Andre berichtet, dass bisherige Debug-APKs nicht übereinander installierbar sind. Vor weiteren Features: stabile Release-Signatur, steigende Versionsnummer, Logbuch-CSV-Wiederherstellung und Tropo-Ersteinrichtung; Senderwecker bleibt als nächster Schritt geplant.
+
+#106: erste dauerhaft signierte APK, CI erfolgreich; CSV-Rücksicherung und Tropo-Ersteinrichtung enthalten. Signaturwechsel von älteren Debug-APKs ggf. einmalig erforderlich.
+
+#107: Senderwecker umgesetzt, [Details und neue UKW-DX-Idee](SENDERWECKER.md). Automatische CI und Gerätetest offen.

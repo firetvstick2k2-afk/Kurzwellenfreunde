@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -108,6 +109,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         DxRadarScheduler.synchronize(applicationContext)
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { SenderReminderAlarm.reschedule(applicationContext) }
     }
 }
 
@@ -503,6 +505,7 @@ private fun SenderSearchScreen(offlineMode: Boolean, onLog: (SenderScheduleEntry
     var query by rememberSaveable { mutableStateOf("") }
     var showSearchMap by rememberSaveable { mutableStateOf(false) }
     var searchMapInitial by remember { mutableStateOf<SenderScheduleEntry?>(null) }
+    var searchReminder by remember { mutableStateOf<SenderScheduleEntry?>(null) }
     var selectedBand by rememberSaveable { mutableStateOf("Alle") }
     var languageFilter by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SenderScheduleEntry>>(emptyList()) }
@@ -533,6 +536,7 @@ private fun SenderSearchScreen(offlineMode: Boolean, onLog: (SenderScheduleEntry
     LaunchedEffect(offlineMode) {
         runSearch("")
     }
+    searchReminder?.let{SenderReminderDialog(it){searchReminder=null}}
     if(showSearchMap) {
         StationMapScreen(results,searchMapInitial,onBack={showSearchMap=false},onLog=onLog)
         return
@@ -614,9 +618,10 @@ private fun SenderSearchScreen(offlineMode: Boolean, onLog: (SenderScheduleEntry
                     Text("Datenquelle: ${entry.source}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     if (entry.remarks.isNotBlank()) Text("Hinweis: ${entry.remarks}", style = MaterialTheme.typography.bodySmall)
                     Text(if (entry.timeUtc.isNotBlank()) "Laut Sendeplan aktiv/geplant – tatsächlicher Empfang nicht garantiert." else "Sendeplan-Eintrag", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { onLog(entry) }) { Text("＋ Ins Logbuch") }
                         if(WorldMapMath.point(entry)!=null) TextButton(onClick={searchMapInitial=entry;showSearchMap=true}){Text("Karte")}
+                        TextButton(onClick={searchReminder=entry}){Text("Wecker")}
                     }
                 }
             }
@@ -660,6 +665,7 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
     var selectedBandId by rememberSaveable { mutableStateOf<String?>(null) }
     var showLiveMap by rememberSaveable { mutableStateOf(false) }
     var liveMapInitial by remember { mutableStateOf<SenderScheduleEntry?>(null) }
+    var liveReminder by remember { mutableStateOf<SenderScheduleEntry?>(null) }
     var bandsExpanded by rememberSaveable { mutableStateOf(false) }
     var forecastExpanded by rememberSaveable { mutableStateOf(false) }
     var dataDetailsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -731,6 +737,7 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
         }
     }
 
+    liveReminder?.let{SenderReminderDialog(it){liveReminder=null}}
     if(showLiveMap) {
         StationMapScreen(liveEntries,liveMapInitial,onBack={showLiveMap=false},onLog=onLog)
         return
@@ -888,7 +895,7 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
                 }
             }
             // No display limit: Compose creates only the visible rows.
-            items(selectedBand.entries) { entry -> LiveScheduleCard(entry, onLog) { chosen -> liveMapInitial=chosen;showLiveMap=true } }
+            items(selectedBand.entries) { entry -> LiveScheduleCard(entry, onLog, { chosen -> liveMapInitial=chosen;showLiveMap=true }, { liveReminder=it }) }
         } else {
             item("live-select-hint") {
                 Text("Band wählen, um alle aktuellen Sendungen darin anzuzeigen.",
@@ -937,7 +944,7 @@ private fun LiveOnAirScreen(offlineMode: Boolean, gpsPending: Boolean, gpsMessag
 }
 
 @Composable
-private fun LiveScheduleCard(entry: SenderScheduleEntry, onLog: (SenderScheduleEntry)->Unit, onMap:(SenderScheduleEntry)->Unit) {
+private fun LiveScheduleCard(entry: SenderScheduleEntry, onLog: (SenderScheduleEntry)->Unit, onMap:(SenderScheduleEntry)->Unit, onReminder:(SenderScheduleEntry)->Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -969,9 +976,10 @@ private fun LiveScheduleCard(entry: SenderScheduleEntry, onLog: (SenderScheduleE
             }
             Text("Empfang noch nicht bewertet", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { onLog(entry) }) { Text("＋ Ins Logbuch") }
                 if(WorldMapMath.point(entry)!=null) TextButton(onClick={onMap(entry)}){Text("Karte")}
+                TextButton(onClick={onReminder(entry)}){Text("Wecker")}
             }
         }
     }
@@ -1027,6 +1035,7 @@ private fun MoreScreen(offlineMode: Boolean, startupMessage: String, onRefreshAl
         Text("Mehr", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("Einstellungen und weitere Funkwerkzeuge.")
         DxRadarCard(offlineMode)
+        SenderReminderCard()
         var hfcastStatus by rememberSaveable { mutableStateOf("Native HFcast wird geprüft …") }
         var hfcastProbeStatus by rememberSaveable { mutableStateOf("JNI-Aufruf noch nicht getestet.") }
         LaunchedEffect(Unit) {

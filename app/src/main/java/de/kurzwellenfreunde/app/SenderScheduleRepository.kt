@@ -333,6 +333,25 @@ internal object SenderScheduleRepository {
                 "$sourceMessage · ${entries.size} Sendungen im Datensatz", entries.size)
         }
 
+    internal enum class ReminderAvailability { PRESENT, CHANGED, UNKNOWN }
+    internal suspend fun reminderAvailability(context: Context, rule: ReminderRule): ReminderAvailability =
+        withContext(Dispatchers.IO) {
+            val prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
+            val rows=try {
+                when(rule.source) {
+                    "AOKI" -> prefs.getString(AOKI_PREF_KEY,null)?.let{AokiScheduleParser.parse(it).entries}
+                    "HFCC" -> prefs.getString(HFCC_PREF_KEY,null)?.let{HfccScheduleParser.parse(it).entries}
+                    "EiBi" -> prefs.getString(cacheKey(currentSeasonCode()),null)?.let{parse(it)}
+                    else -> null
+                }
+            } catch (_:Exception){null}
+            if(rows==null||rows.size<100)return@withContext ReminderAvailability.UNKNOWN
+            if(rows.any{e->e.station==rule.station&&e.frequencyKHz==rule.frequencyKHz&&e.timeUtc==rule.timeUtc&&
+                    SenderReminderMath.days(e.days)==SenderReminderMath.days(rule.days)&&e.transmitter==rule.transmitter&&
+                    e.language==rule.language&&e.startDate==rule.startDate&&e.stopDate==rule.stopDate})
+                ReminderAvailability.PRESENT else ReminderAvailability.CHANGED
+        }
+
     private fun downloadDetailed(address: String): Pair<String?, String> {
         var connection: HttpURLConnection? = null
         return try {
