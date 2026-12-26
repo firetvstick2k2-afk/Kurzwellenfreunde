@@ -379,7 +379,7 @@ private fun KurzwellenfreundeApp() {
                 AppTab.LOGBOOK -> RadioLogbookScreen(logPrefill,tefPrefill) { logPrefill = null;tefPrefill=null }
                 AppTab.TEF -> TefDxScreen(preferences.getString("location_value","").orEmpty().takeIf{
                     preferences.getString("location_type","") in listOf("gps","locator")
-                }.orEmpty(),onLog={selection->logPrefill=null;tefPrefill=selection;selectedTab=AppTab.LOGBOOK})
+                }.orEmpty(),offlineMode=offlineMode,onLog={selection->logPrefill=null;tefPrefill=selection;selectedTab=AppTab.LOGBOOK})
                 AppTab.ANTENNA -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Antenne",fontSize=26.sp,fontWeight=FontWeight.Bold)

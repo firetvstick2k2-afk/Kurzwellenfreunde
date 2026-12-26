@@ -26,7 +26,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 @Composable
-internal fun TefDxScreen(qth:String,onLog:(TefLogSelection)->Unit){
+internal fun TefDxScreen(qth:String,offlineMode:Boolean,onLog:(TefLogSelection)->Unit){
     val context=LocalContext.current
     val prefs=remember{context.getSharedPreferences("kurzwellenfreunde_settings",android.content.Context.MODE_PRIVATE)}
     val store=remember{UkwStationStore(context)}
@@ -43,6 +43,7 @@ internal fun TefDxScreen(qth:String,onLog:(TefLogSelection)->Unit){
     var error by remember{mutableStateOf("")}
     var showImport by remember{mutableStateOf(false)}
     var showManual by remember{mutableStateOf(false)}
+    var showOnlineMap by remember{mutableStateOf(false)}
     var limit by remember{mutableIntStateOf(15)}
     val own=remember(qth){
         if(prefs.getString("location_type","")=="gps")RadioLogDraft.pair(prefs.getString("location_latitude","").orEmpty(),prefs.getString("location_longitude","").orEmpty())?:QthMath.point(qth)
@@ -86,6 +87,7 @@ internal fun TefDxScreen(qth:String,onLog:(TefLogSelection)->Unit){
             confirmButton={TextButton(enabled=result.stations.isNotEmpty()&&!busy,onClick={preview=null;merge(result.stations)}){Text("Lokal importieren")}},
             dismissButton={TextButton(onClick={preview=null}){Text("Abbrechen")}})
     }
+    if(showOnlineMap&&!offlineMode)TefOnlineMapDialog(candidateRows,own,selected,onSelect={selected=it},onClose={showOnlineMap=false})
     if(showManual)UkwManualStationDialog(live,onClose={showManual=false},onSave={showManual=false;merge(listOf(it))})
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -114,6 +116,8 @@ internal fun TefDxScreen(qth:String,onLog:(TefLogSelection)->Unit){
                 Text("Senderkandidaten",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                 Text("${candidateRows.size} passende Standorte · ${all.size} im lokalen Bestand",color=MaterialTheme.colorScheme.tertiary)
                 Text("Eigene Daten plus einzelner öffentlicher Testbeleg; noch keine flächendeckende Senderdatenbank.",style=MaterialTheme.typography.labelSmall)
+                OutlinedButton(enabled=!offlineMode&&(own!=null||candidateRows.isNotEmpty()),onClick={showOnlineMap=true},modifier=Modifier.fillMaxWidth()){Text("Online-Detailkarte öffnen")}
+                Text(if(offlineMode)"Offline-Modus: Detailkarte deaktiviert."else"Kartendaten von OpenFreeMap werden erst beim Öffnen für den angezeigten Bereich geladen; IP und Kartenausschnitt sind für den Anbieter erkennbar. Empfangs-/Logdaten bleiben lokal.",style=MaterialTheme.typography.bodySmall)
                 if(hints.isNotEmpty())Text("PI-Namen aus deinem Logbuch: "+hints.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
                 if(live==null)Text("Warte auf eine Live-Frequenz.")
                 else if(candidateRows.isEmpty())Text("Noch kein passender Mast im lokalen Bestand. Sendername ggf. anhand RDS/Ansage bestätigen; Entfernung bleibt unbekannt.")
