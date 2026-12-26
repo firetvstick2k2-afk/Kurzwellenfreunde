@@ -54,3 +54,6 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 - [~] #113 lokaler Senderkatalog/PI-Kandidaten/Karte mit einzeln recherchiertem Münster-Testbeleg, Import & manuelle Auswahl; automatische CI und Gerätetest offen. FMLIST-Anfrage von Andre am 26.12. versandt, Antwort offen.
 
 - [~] #114 optional OpenFreeMap/MapLibre Online-Detailkarte mit lokalen Mastpunkten und Großkreisweg, Offline-Karte bleibt. CI/Gerätetest offen.
+
+- [x] #114 CI und Detailkarte auf S22 bestätigt (Live-Daten, Zoomen, Senderpunkt, Logbuch 2,6 km); gelber Auswahlweg noch offen.
+- [~] #115 lokale TEF-Fernsteuerung mit manuellem Einstellen und 50/100-kHz-Schritten nach explizitem Einschalten. Protokoll aus öffentlich dokumentierter Firmware, echte Telemetriebestätigung; CI/Mod16-Gerätetest offen. [Details](UKW_DX_LOG.md). ATS-Mini-Steuerung und Suchlauf bleiben spätere Pakete.
