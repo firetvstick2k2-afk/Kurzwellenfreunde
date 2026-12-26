@@ -20,8 +20,8 @@ Quellen: [ITU-T K.91](https://www.itu.int/epublications/publication/itu-t-k-91-2
 3. [~] **QSL-Karten** (eigene digitale Karte aus Logbuch, PNG und Teilen umgesetzt; Empfangsarchiv offen): aus einem bestätigten eigenen Logbuch-Eintrag, eigene Vorlagen, lokale Vorschau und Export, keine automatische externe Übermittlung.
 4. [ ] **Weltkarte**: gespeichertes QTH, Quellen-Senderstandort und geodätische Entfernung/Richtung; tatsächliche Logbuch-Empfangsverbindung von modellierter Strecke unterscheiden. Kartenanbieter/Lizenz und offline-taugliche Darstellung vorab klären.
 5. [ ] **Senderwecker**: Favorit und Sendeplan auswählen, freiwillige lokale Benachrichtigung vor Beginn, korrekt nach UTC, Wochentagen und Nachtsprung; Terminprüfung bei geändertem Sendeplan. Android-Einschränkungen bei exaktem Alarm beachten.
-6. [ ] **Weitere Funkwerkzeuge**: Maidenhead-Umrechnung, Bandpläne mit landesspezifischen Quelldaten und bekannte Empfangs-/Decoderfrequenzen, keine unbelegten Sendefreigaben.
-7. [ ] **DX-Statistik**: aus eigenen Logbucheinträgen empfangene Länder, größte Entfernung, Bands und persönliche Rekorde. Fehlende Koordinaten nicht raten.
+6. [~] **Weitere Funkwerkzeuge**: Maidenhead-Umrechnung und Streckenrechner umgesetzt; Bandpläne mit landesspezifischen Quelldaten und bekannte Empfangs-/Decoderfrequenzen, keine unbelegten Sendefreigaben.
+7. [~] **DX-Statistik** (Grundpaket umgesetzt): aus eigenen Logbucheinträgen empfangene Länder, größte Entfernung, Bands und persönliche Rekorde. Fehlende Koordinaten nicht raten.
 8. [ ] **Internet-PTT**: zurückgestellt bis zum Ende. Cloudflare Realtime bei Recherche 1.000 GB/Monat gemeinsam für SFU/TURN kostenfrei, danach verbrauchsabhängig; LiveKit Build 5.000 Teilnehmerminuten/Monat mit harter Freigrenze. Kostenkontrolle, Authentifizierung, Betrieb und Datenschutz vor Umsetzung klären; kein RF-Senden, keine Kostenfreigabe. Andre möchte erst die Kern-App fertigstellen.
 
 ## Stand
@@ -30,3 +30,5 @@ Quellen: [ITU-T K.91](https://www.itu.int/epublications/publication/itu-t-k-91-2
 DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RADAR.md). Kein HF-Radar aus nicht lokalen Modellwerten vortäuschen.
 
 #101 erfolgreich (CI 51989710128, native/JVM/APK). SHA-256 c5d08d8a47f75faf23e187c678557e3080fa5a1a0ff1d0010a888fddcfb70d43; echte Benachrichtigungsprüfung steht aus.
+
+#103 (CI 51991717910) grün, QSL/Antennenreiter/Radarquellenstatus APK verifiziert, SHA-256 6bcdfedac47f325517a67f962e8a07979d4fb0f0666abae0b8517691c64bdfa9. Gerätetest offen.

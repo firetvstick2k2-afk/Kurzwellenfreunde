@@ -140,6 +140,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
                 listOf("Alle","SWL","CB","AFU").forEach{ t->FilterChip(selected=typeFilter==t,onClick={typeFilter=t},label={Text(t)})}
             }
             Text("${shown.size} von ${entries.size} Einträgen",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
+            DxStatisticsCard(entries)
             OutlinedButton(enabled=entries.isNotEmpty()&&!busy&&!loading,onClick={
                 export.launch("Kurzwellenfreunde-Logbuch-${LocalDate.now(ZoneOffset.UTC)}.csv")
             },modifier=Modifier.fillMaxWidth()){Text("Alle Einträge als CSV exportieren")}

@@ -345,6 +345,7 @@ private fun KurzwellenfreundeApp() {
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Antenne",fontSize=26.sp,fontWeight=FontWeight.Bold)
                     AntennaCalculatorCard(initiallyExpanded = true)
+                    LocatorCalculatorCard()
                 }
                 AppTab.MORE -> MoreScreen(offlineMode, startupMessage, onRefreshAll = { manualStartupRevision++ }, onOpenLogbook = { selectedTab = AppTab.LOGBOOK }) {
                     offlineMode = it

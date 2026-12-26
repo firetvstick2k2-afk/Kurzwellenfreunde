@@ -47,3 +47,5 @@ Unter **Antenne** in der unteren Leiste kannst du offline Wellen- und Drahtläng
 **Logbuch:** persönliche SWL-, CB- und AFU-Einträge mit UTC, Frequenz, Sender/Rufzeichen, Betriebsart, Rapport, QTH und Notizen. Lokal speichern, bearbeiten, einzeln löschen und als CSV exportieren. Sender-Suche und LIVE können einen Entwurf vorausfüllen; eine wirkliche Empfangsbeobachtung muss der Benutzer selbst speichern. [Logbuch-Details](docs/LOGBUCH.md).
 
 **Digitale QSL-Karten:** am gespeicherten Logbucheintrag „QSL-Karte“ öffnen, eine von zwei Vorlagen wählen, persönlichen Gruß eingeben und als PNG speichern oder über Android selbst teilen. SWL-Bericht und QSO-Bestätigung sind klar getrennt. [QSL-Karten](docs/QSL_KARTEN.md).
+
+**Locator-Rechner und DX-Statistik:** unter Antenne Maidenhead-Locator in Koordinaten umrechnen, Großkreisentfernung und Startrichtung bestimmen; Koordinaten in Locator umrechnen. Im Logbuch persönliche Statistik und größte aus eigenen gültigen Locatorangaben berechenbare Entfernung. Alle Berechnungen offline; Rastermitte ist nur eine Schätzung. [Details](docs/QTH_DX_STATISTIK.md).
