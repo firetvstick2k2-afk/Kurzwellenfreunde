@@ -77,4 +77,37 @@ internal class LogbookRepository private constructor(private val context: Contex
         }
         count
     }
+    suspend fun previewCsv(uri: Uri): LogbookImportPreview = withContext(Dispatchers.IO) {
+        val stream=context.contentResolver.openInputStream(uri) ?: error("Datei kann nicht gelesen werden.")
+        val bytes=stream.use { input ->
+            val out=java.io.ByteArrayOutputStream()
+            val buffer=ByteArray(8192)
+            while(true){
+                val n=input.read(buffer);if(n<0)break
+                require(out.size()+n<=8*1024*1024){"CSV ist zu groß (maximal 8 MB)."}
+                out.write(buffer,0,n)
+            }
+            out.toByteArray()
+        }
+        val decoder=Charsets.UTF_8.newDecoder()
+        decoder.onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+        LogbookCsvImport.parse(decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString())
+    }
+
+    suspend fun importEntries(entries:List<RadioLogEntry>):LogbookImportResult=withContext(Dispatchers.IO){
+        val db=helper.writableDatabase
+        fun key(e:RadioLogEntry)=e.copy(id=0,frequencyKHz=kotlin.math.round(e.frequencyKHz*1000)/1000)
+        var added=0;var duplicates=0
+        db.beginTransaction()
+        try {
+            val known=mutableSetOf<RadioLogEntry>()
+            db.query(TABLE,null,null,null,null,null,null).use{cursor->while(cursor.moveToNext())known.add(key(read(cursor)))}
+            for(e in entries){
+                if(known.add(key(e))){db.insertOrThrow(TABLE,null,values(e));added++}else duplicates++
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        LogbookImportResult(added,duplicates)
+    }
+
 }

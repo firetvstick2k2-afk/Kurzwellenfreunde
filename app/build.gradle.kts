@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val ciBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+val releaseKeyPath = System.getenv("ANDROID_KEYSTORE_PATH")
+
 android {
     namespace = "de.kurzwellenfreunde.app"
     compileSdk = 35
@@ -10,10 +13,25 @@ android {
         applicationId = "de.kurzwellenfreunde.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = ciBuildNumber
+        versionName = "0.1.$ciBuildNumber"
     }
-    buildFeatures { compose = true }
+    signingConfigs {
+        if (!releaseKeyPath.isNullOrBlank()) {
+            create("stableRelease") {
+                storeFile = file(requireNotNull(releaseKeyPath))
+                storePassword = requireNotNull(System.getenv("ANDROID_KEYSTORE_PASSWORD"))
+                keyAlias = requireNotNull(System.getenv("ANDROID_KEY_ALIAS"))
+                keyPassword = requireNotNull(System.getenv("ANDROID_KEY_PASSWORD"))
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfigs.findByName("stableRelease")?.let { signingConfig = it }
+        }
+    }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -37,11 +55,10 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 
-// Create a plainly named APK for direct Android installation.
-// The debug build remains automatically signed by the Android Gradle plugin.
-tasks.register<Copy>("packageNamedDebugApk") {
-    dependsOn("assembleDebug")
-    from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
+// The direct-download APK is signed with the same private release key on every CI build.
+tasks.register<Copy>("packageNamedReleaseApk") {
+    dependsOn("assembleRelease")
+    from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
     into(layout.buildDirectory.dir("outputs/named-apk"))
     rename { "Kurzwellenfreunde.apk" }
 }

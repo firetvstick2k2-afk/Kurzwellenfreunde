@@ -19,3 +19,5 @@ Quellen: [Android WorkManager Versionen](https://developer.android.com/jetpack/a
 
 ## Gerätefeedback 26.12., 19:40 MEZ
 Andre hat das Radar aktiviert; letzte Prüfung sichtbar, aber „Keine frischen regionalen Indikatoren“. Direkter Quellabgleich mit einem generischen Raster 52°/8°: Open-Meteo HTTP 200, aktuelles 18:00-UTC-Profil vorhanden, stärkster berechenbarer Gradient rund −109 N/km (erhöht). KC2G/GIRO HTTP 200 mit 22 Soundings, davon keine regionalen gültigen foEs-Werte gemäß Filter. Kein Nachweis der Werte auf Andres Gerät. [x] Tropo-Schalter jetzt direkt im Radar (gleiche Einwilligung), Quellstatus einzeln mit Abrufzeit und Fehlerhinweisen; HTTP-Verbindungs-/Lesefristen auf 10/15 s. Manuell erneut prüfbar; keine positive Meldung erfunden oder Schwellen abgesenkt. [ ] Gerätetest mit beiden Quellen.
+
+Ersteinrichtung: Wetteroption jetzt im ersten Standortdialog standardmäßig vorausgewählt und transparent beschrieben. Benutzer kann sie vor Bestätigung abwählen. Kein stilles Überschreiben bereits gespeicherter Einstellungen.

@@ -34,3 +34,5 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 #103 (CI 51991717910) grün, QSL/Antennenreiter/Radarquellenstatus APK verifiziert, SHA-256 6bcdfedac47f325517a67f962e8a07979d4fb0f0666abae0b8517691c64bdfa9. Gerätetest offen.
 
 #104 grün (CI 51992511237), Locator und DX-Statistik APK verifiziert, SHA-256 c38986cb84e1e7500b41af53f2b304a708f725122d432dbb52eebbc182556e2d. Gerätetest offen.
+
+#105 grün (CI 51993140767), Weltkarte APK verifiziert, SHA-256 3e0aa57131ec84cc5ac6d6a54737c5c5e5efb3380ebddb29902ef4ab762712a0. Andre berichtet, dass bisherige Debug-APKs nicht übereinander installierbar sind. Vor weiteren Features: stabile Release-Signatur, steigende Versionsnummer, Logbuch-CSV-Wiederherstellung und Tropo-Ersteinrichtung; Senderwecker bleibt als nächster Schritt geplant.

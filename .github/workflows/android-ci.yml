@@ -44,16 +44,76 @@ jobs:
           cargo ndk -t arm64-v8a build --release
           mkdir -p ../../app/src/main/jniLibs/arm64-v8a
           cp target/aarch64-linux-android/release/libhfcast_android.so ../../app/src/main/jniLibs/arm64-v8a/
-      - name: Test schedule bands and build named debug APK
-        run: gradle --no-daemon testDebugUnitTest packageNamedDebugApk
+      - name: Test pull request without release secrets
+        if: github.event_name == 'pull_request'
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: Prepare stable release key
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::Missing ANDROID_KEYSTORE_BASE64"; exit 1; }
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/kurzwellenfreunde.jks"
+          test -s "$RUNNER_TEMP/kurzwellenfreunde.jks"
+      - name: Test and build signed release APK
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/kurzwellenfreunde.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            test -n "${!name}" || { echo "::error::Missing $name"; exit 1; }
+          done
+          gradle --no-daemon testDebugUnitTest packageNamedReleaseApk
+      - name: Verify package version and stable signing certificate
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/named-apk/Kurzwellenfreunde.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          test -s "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/kw-cert.txt"
+          test "$(grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/kw-cert.txt")" -eq 1
+          cert="$(awk '/^Signer #1 certificate SHA-256 digest:/{print $NF}' "$RUNNER_TEMP/kw-cert.txt" | tr '[:upper:]' '[:lower:]')"
+          [[ "$cert" =~ ^[0-9a-f]{64}$ ]]
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/kw-badging.txt"
+          grep -F "package: name='de.kurzwellenfreunde.app' versionCode='$GITHUB_RUN_NUMBER'" "$RUNNER_TEMP/kw-badging.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(any(.assets[]?; .name == "Kurzwellenfreunde-signing.sha256")) | .tag_name' > "$RUNNER_TEMP/kw-signed-tags.txt"
+          previous="$(head -n 1 "$RUNNER_TEMP/kw-signed-tags.txt")"
+          if [[ -n "$previous" ]]; then
+            mkdir -p "$RUNNER_TEMP/kw-previous"
+            gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern Kurzwellenfreunde-signing.sha256 --dir "$RUNNER_TEMP/kw-previous"
+            previous_cert="$(tr -d '[:space:]' < "$RUNNER_TEMP/kw-previous/Kurzwellenfreunde-signing.sha256")"
+            [[ "$previous_cert" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$previous_cert" == "$cert" ]] || { echo "::error::Signing certificate changed; refusing incompatible APK"; exit 1; }
+            echo "Previous release signing certificate unchanged."
+          else
+            echo "First stable signed release; recording public certificate fingerprint."
+          fi
+          printf '%s\n' "$cert" > app/build/outputs/named-apk/Kurzwellenfreunde-signing.sha256
+          echo "Verified release signing certificate SHA-256: $cert"
+          (cd app/build/outputs/named-apk && sha256sum Kurzwellenfreunde.apk > Kurzwellenfreunde.apk.sha256)
+      - name: Remove private keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kurzwellenfreunde.jks"
       - name: Publish APK as direct release download
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Kurzwellenfreunde Build #${{ github.run_number }}
+          name: Kurzwellenfreunde Build #${{ github.run_number }} (signed)
           target_commitish: ${{ github.sha }}
-          files: app/build/outputs/named-apk/Kurzwellenfreunde.apk
+          files: |
+            app/build/outputs/named-apk/Kurzwellenfreunde.apk
+            app/build/outputs/named-apk/Kurzwellenfreunde.apk.sha256
+            app/build/outputs/named-apk/Kurzwellenfreunde-signing.sha256
           draft: false
           prerelease: true
           make_latest: false

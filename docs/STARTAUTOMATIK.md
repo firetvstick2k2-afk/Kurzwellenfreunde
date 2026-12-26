@@ -21,3 +21,6 @@
 
 ## Neue Idee (noch offen): Internet-PTT
 Andre hat einen integrierten Walkie-Talkie-Bereich ähnlich Zello angesprochen. Denkbar: lokales Rufzeichen, virtuelle Kanäle, Push-to-Talk-Taste und Echtzeit-Audio. Kein HF-/CB-/Amateurfunk-Sender; kein Zugriff auf Mikrofon ohne ausdrückliche Android-Berechtigung. Verlässliche globale Kanalvermittlung und Sprachtransport erfordern eine geklärte Server-/Relayinfrastruktur, Zuständigkeit, Datenschutz, Moderation und laufende Kosten. Alternativ reiner lokaler/direct-P2P-Modus mit entsprechenden NAT-Grenzen. Noch keine Architekturentscheidung, kein Code, kein Server und keine Netzwerkfreigabe. Erst nach Nutzerentscheidung separat ausarbeiten.
+
+## Ersteinrichtung – 26.12., 19:58 MEZ
+Andre wünscht Tropo bei einer Neuinstallation standardmäßig an. Die Standort-Erklärung zeigt jetzt die regionalen Wetterdaten ausdrücklich und den anfangs eingeschalteten Tropo-Schalter. Auswahl wird bei „GPS erlauben“ oder „Ohne GPS“ dauerhaft gespeichert; Abbruch deaktiviert ihn. Nur gerundeter gespeicherter QTH bei aktiver Option, bestehende Installationen und ausdrücklich ausgeschaltete Werte werden nicht stillschweigend geändert. Keine Hintergrund-Ortung.

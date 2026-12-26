@@ -253,24 +253,37 @@ private fun KurzwellenfreundeApp() {
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         preferences.edit().putBoolean("live_gps_auto_enabled", granted).apply()
     }
+    var initialTropo by rememberSaveable { mutableStateOf(preferences.getBoolean("vhf_tropo_enabled", true)) }
     if (showCallsign) CallsignDialog(preferences, onClose = { showCallsign = false })
     else if (!remember(revision) { preferences.getBoolean("location_explanation_shown", false) }) {
-        fun declineGps() {
+        fun declineGps(keepWeather: Boolean) {
             preferences.edit().putBoolean("location_explanation_shown", true)
-                .putBoolean("live_gps_auto_enabled", false).apply()
+                .putBoolean("live_gps_auto_enabled", false).putBoolean("vhf_tropo_enabled",keepWeather).apply()
         }
-        AlertDialog(onDismissRequest = { declineGps() }, title = { Text("Automatischer GPS-QTH") },
-            text = { Text("Beim Appstart einmal den GPS-Standort und Maidenhead-QTH bestimmen? Keine dauerhafte Ortung. Du kannst einen Locator oder eine PLZ auch manuell eintragen.") },
+        AlertDialog(onDismissRequest = { declineGps(false) }, title = { Text("Standort und regionale Prognose") },
+            text = {
+                Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Text("Beim Appstart einmal den GPS-Standort und Maidenhead-QTH bestimmen? Keine dauerhafte Ortung. Du kannst einen Locator oder eine PLZ auch manuell eintragen.")
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Regionale Tropo-Prognose",fontWeight=FontWeight.Bold)
+                            Text("Bei aktivierter Wetterprognose geht der gespeicherte QTH auf ganze Grad gerundet an Open-Meteo. Du kannst dies jederzeit im DX-Radar abschalten.",
+                                style=MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked=initialTropo,onCheckedChange={initialTropo=it})
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    preferences.edit().putBoolean("location_explanation_shown", true).apply()
+                    preferences.edit().putBoolean("location_explanation_shown", true).putBoolean("vhf_tropo_enabled",initialTropo).apply()
                     val granted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                         context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                     if (granted) preferences.edit().putBoolean("live_gps_auto_enabled", true).apply()
                     else startupGpsPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 }) { Text("GPS erlauben") }
             },
-            dismissButton = { TextButton(onClick = { declineGps() }) { Text("Ohne GPS") } })
+            dismissButton = { TextButton(onClick = { declineGps(initialTropo) }) { Text("Ohne GPS") } })
     }
 
     Scaffold(
@@ -1266,7 +1279,7 @@ private fun MoreScreen(offlineMode: Boolean, startupMessage: String, onRefreshAl
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Über Kurzwellenfreunde", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text("Die App für Kurzwelle, Amateurfunk und CB-Funk.")
-                    Text("Version 0.1.0 · Android", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Version ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }

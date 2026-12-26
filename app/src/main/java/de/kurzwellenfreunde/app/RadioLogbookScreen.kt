@@ -56,6 +56,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
     var error by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<RadioLogEntry?>(null) }
     var qslId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var importPreview by remember { mutableStateOf<LogbookImportPreview?>(null) }
     val scope=rememberCoroutineScope()
 
     LaunchedEffect(prefill) {
@@ -83,6 +84,30 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
         }
     }
 
+    val importPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null){
+            busy=true;error=""
+            scope.launch{
+                try{importPreview=repo.previewCsv(uri)}
+                catch(cancelled:CancellationException){throw cancelled}
+                catch(e:Exception){error=e.message?.take(160)?.takeIf{it.contains("CSV")} ?: "Logbuch-CSV konnte nicht gelesen werden."}
+                finally{busy=false}
+            }
+        }
+    }
+    importPreview?.let{result->
+        AlertDialog(onDismissRequest={importPreview=null},title={Text("Logbuch-CSV einlesen")},
+            text={Text("${result.entries.size} gültige Zeilen, ${result.rejected} ungültige Zeilen. Duplikate werden übersprungen; vorhandene Einträge bleiben unverändert.")},
+            confirmButton={TextButton(enabled=result.entries.isNotEmpty()&&!busy,onClick={
+                importPreview=null;busy=true;error=""
+                scope.launch{
+                    try{val imported=repo.importEntries(result.entries);message="${imported.added} importiert · ${imported.duplicates} Duplikate unverändert.";revision++}
+                    catch(cancelled:CancellationException){throw cancelled}
+                    catch(_:Exception){error="Einlesen fehlgeschlagen; vorhandene Daten bleiben erhalten."}
+                    finally{busy=false}
+                }
+            }){Text("Einlesen")}},dismissButton={TextButton(onClick={importPreview=null}){Text("Abbrechen")}})
+    }
     val qslEntry=entries.firstOrNull{it.id==qslId}
     if(qslEntry!=null){QslCardScreen(qslEntry){qslId=null};return}
     if(editing) {
@@ -144,6 +169,7 @@ internal fun RadioLogbookScreen(prefill: SenderScheduleEntry?, onPrefillConsumed
             OutlinedButton(enabled=entries.isNotEmpty()&&!busy&&!loading,onClick={
                 export.launch("Kurzwellenfreunde-Logbuch-${LocalDate.now(ZoneOffset.UTC)}.csv")
             },modifier=Modifier.fillMaxWidth()){Text("Alle Einträge als CSV exportieren")}
+            OutlinedButton(enabled=!busy&&!loading,onClick={importPicker.launch(arrayOf("text/csv","text/plain","application/csv","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("Logbuch-CSV einlesen") }
             if(loading||busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodySmall)
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
