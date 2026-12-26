@@ -38,3 +38,6 @@ Im HF-Bandmonitor auf den letzten beiden Seiten: echte europäische WSPR-Meldung
 
 ## Automatische Startaktualisierung und Rufzeichen
 Unter **Mehr** ist die Startaktualisierung standardmäßig aktiv (abschaltbar). EiBi, AOKI, HFCC, HF-Bandmonitor, Weltraumwetter und VHF/UKW-Daten werden ohne Öffnen der jeweiligen Seite geprüft. Gültige lokale Daten werden über Neustarts wiederverwendet; manuelle Aktualisierung und Offline-Modus bleiben verfügbar. Die optionale GPS-Automatik bestimmt beim Appstart einmalig den QTH, wenn die Standortfreigabe bereits erteilt wurde. Kein Ortungsdienst im Hintergrund. Beim ersten Start kann ein eigenes Amateurfunk- oder freies CB/SWL-Rufzeichen lokal gespeichert, übersprungen oder später geändert werden. Details und Prüfplan: [Startautomatik](docs/STARTAUTOMATIK.md).
+
+## Funkwerkzeuge und DX-Roadmap
+Unter **Mehr → Antennenlängenrechner** kannst du offline Wellen- und Drahtlängen sowie die ungefähren Frequenzen für vorhandenen Draht berechnen. Einheiten kHz/MHz, einstellbarer Verkürzungsfaktor, Dipol-Gesamt- und Schenkellänge. Keine Empfangs- oder Anpassungsgarantie. [Weitere bestätigte Ideen und Prüfplan](docs/FUNKWERKZEUGE_ROADMAP.md).

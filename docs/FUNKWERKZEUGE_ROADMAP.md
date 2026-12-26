@@ -1,0 +1,27 @@
+# Funkwerkzeuge und DX-Roadmap – 26.12.2026
+
+Andre hat die fünf vorgeschlagenen Erweiterungen bestätigt, zusätzlich zu Logbuch und QSL-Karten. Besonders wichtig: DX-Radar für TEF6686 und Antennenlängenrechner für Empfang mit vorhandenen Drähten. Sinnvolle Pakete, jeweils Entwicklung → automatische CI → Gerätetest.
+
+## Erstes Paket: Antennenlängenrechner
+- [x] Mehr → Antennenlängenrechner als aufklappbare, vollständig scrollbare Karte; vollständig offline ohne neue Berechtigungen.
+- [x] Frequenz-Eingabe kHz/MHz, Dezimalpunkt oder -komma, Umrechnung bei Einheitenwechsel und Beispiel-Frequenzen für Kurzwelle, CB, UKW, 2 m und 70 cm.
+- [x] Freiraum-Wellenlänge λ = 299,792458 / f_MHz in Metern. Drahtlängen mit einstellbarem dimensionslosem Verkürzungsfaktor (80–100 %, Startwert 95 %): λ/4, λ/2, 5/8 λ; Dipol zweimal λ/4 mit Gesamt- und Schenkellänge.
+- [x] Umkehrrechnung: vorhandene Drahtlänge als λ/4 bzw. λ/2, Frequenz aus c × Faktor × Anteil / Länge. Beispiel 10 m bei 95 %: rund 7,120 MHz (Viertelwelle) und 14,240 MHz (Halbwelle).
+- [x] Eingabegrenzen und Fehlermeldungen, cm/m-Ausgabe, reine Geometrie statt irreführender Empfangs- oder Anpassungsversprechen. Der Verkürzungsfaktor für einen Draht ist nicht identisch mit der Geschwindigkeitsangabe eines Koaxkabels.
+- [x] Drei JVM-Prüffälle: bekannte HF/UKW-Werte einschließlich Dipol, Umkehrung, Dezimalzeichen, Einheiten, ungültige Werte.
+- [ ] Automatische CI und APK verifizieren; Gerätetest auf kleinen Bildschirmen, beide Rechenrichtungen und Offline-Modus.
+
+Quellen: [ITU-T K.91](https://www.itu.int/epublications/publication/itu-t-k-91-2024-01-guidance-for-assessment-evaluation-and-monitoring-of-human-exposure-to-radio-frequency-electromagnetic-fields), [ARRL Single Band Dipoles](https://www.arrl.org/single-band-dipoles), [ARRL rechnerische Beispiele mit 95 % Verkürzung](https://www.arrl.org/news/amateur-radio-quiz-calculation-calisthenics), [ARRL Electrical Safety](https://www.arrl.org/electrical-safety). Keine fremden Grafiken oder Quelldaten übernommen.
+
+## Nächste Pakete (offen, von Andre bestätigt)
+1. [ ] **DX-Radar**: freiwillige Benachrichtigung, insbesondere UKW (Tropo/Sporadic-E), zusätzlich 2 m/70 cm und HF. Bestehende Modelle und Beobachtungen strikt unterscheiden; nur aktuelle positive Indizien, keine Meldung bei fehlenden Daten. Bandwahl, Schwelle, Ruhezeiten, Aktualisierungsintervall, Entprellung und nachvollziehbare Zeit/Quelle. Standort ausschließlich gespeichertes QTH, Tropo-Einwilligung und Offline-Modus beachten. Keine Hintergrund-Ortung; Android-Hintergrundarbeit ist zeitlich nicht garantiert. Zuerst zuverlässige lokale Radarauswertung, dann opt-in Hintergrundprüfung mit Systembenachrichtigung.
+2. [ ] **Logbuch**: manuelle SWL-/CB-/AFU-Einträge (Zeit UTC, Frequenz, Modus, Rufzeichen/Sender, RST/SINPO, QTH, Bemerkung); editierbar, löschbar, lokal und exportierbar. Vorschläge aus Sender-/LIVE-Ansicht als Vorausfüllung, keine behaupteten Empfangsbestätigungen. Eigene Rufzeichen aus #99.
+3. [ ] **QSL-Karten**: aus einem bestätigten eigenen Logbuch-Eintrag, eigene Vorlagen, lokale Vorschau und Export, keine automatische externe Übermittlung.
+4. [ ] **Weltkarte**: gespeichertes QTH, Quellen-Senderstandort und geodätische Entfernung/Richtung; tatsächliche Logbuch-Empfangsverbindung von modellierter Strecke unterscheiden. Kartenanbieter/Lizenz und offline-taugliche Darstellung vorab klären.
+5. [ ] **Senderwecker**: Favorit und Sendeplan auswählen, freiwillige lokale Benachrichtigung vor Beginn, korrekt nach UTC, Wochentagen und Nachtsprung; Terminprüfung bei geändertem Sendeplan. Android-Einschränkungen bei exaktem Alarm beachten.
+6. [ ] **Weitere Funkwerkzeuge**: Maidenhead-Umrechnung, Bandpläne mit landesspezifischen Quelldaten und bekannte Empfangs-/Decoderfrequenzen, keine unbelegten Sendefreigaben.
+7. [ ] **DX-Statistik**: aus eigenen Logbucheinträgen empfangene Länder, größte Entfernung, Bands und persönliche Rekorde. Fehlende Koordinaten nicht raten.
+8. [ ] **Internet-PTT**: zurückgestellt bis zum Ende. Cloudflare Realtime bei Recherche 1.000 GB/Monat gemeinsam für SFU/TURN kostenfrei, danach verbrauchsabhängig; LiveKit Build 5.000 Teilnehmerminuten/Monat mit harter Freigrenze. Kostenkontrolle, Authentifizierung, Betrieb und Datenschutz vor Umsetzung klären; kein RF-Senden, keine Kostenfreigabe. Andre möchte erst die Kern-App fertigstellen.
+
+## Stand
+#99 Startautomatik/Rufzeichen von Andre am 26.12. am Gerät bestätigt. Main bleibt unangetastet. Keine manuellen Builds, Actions oder Hardwaretests.

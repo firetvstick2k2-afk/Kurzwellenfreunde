@@ -982,6 +982,7 @@ private fun MoreScreen(offlineMode: Boolean, startupMessage: String, onRefreshAl
     ) {
         Text("Mehr", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("Einstellungen und weitere Funkwerkzeuge.")
+        AntennaCalculatorCard()
         var hfcastStatus by rememberSaveable { mutableStateOf("Native HFcast wird geprüft …") }
         var hfcastProbeStatus by rememberSaveable { mutableStateOf("JNI-Aufruf noch nicht getestet.") }
         LaunchedEffect(Unit) {
