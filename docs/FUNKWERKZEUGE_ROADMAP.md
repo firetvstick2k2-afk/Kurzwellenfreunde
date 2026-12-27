@@ -64,3 +64,5 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 - [~] #118 TEF6686-Bezeichnungen oben und in der Navigation; anschließend eigener Galaxy-OS-Steuerbereich für ATS Mini.
 - [x] #117: Suche vor/zurück am Megatron bestätigt; DX-Bandscan ohne Ergebnisliste/Ende gemeldet.
 - [~] #119: tatsächliche lokale Scan-Messpunkte mit RDS/Pegel, Bandende-Erkennung und bestätigtem Stopp, keine Änderung der TEF-Kanalspeicher. CI/Gerätetest offen.
+- [x] #119 grüner Build und Scan-Messpunkte am Megatron bestätigt; Wartezeit/Auto cancel Signal/Off per Radio konfigurierbar.
+- [~] #120 eigener Galaxy-OS-Reiter für ATS Mini 1.1, lokale Web-API, automatische mDNS-Erkennung und manuelle private IP, Live-Anzeige, Frequenz/Modulation/Schritt/Lautstärke, gemeinsames Logbuch. [Details](GALAXY_OS_CONTROL.md). CI und Hardwaretest offen.

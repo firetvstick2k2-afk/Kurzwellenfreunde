@@ -114,3 +114,16 @@ internal fun RadioLogDraft.withTefTelemetry(telemetry:TefTelemetry,now:LocalDate
         station=telemetry.ps,signal=telemetry.dbuv?.toString().orEmpty(),mode="FM",
         date=now.toLocalDate().toString(),time=now.format(DateTimeFormatter.ofPattern("HH:mm")),
         otherQth="",country="",site="",txLat="",txLon="")
+
+
+/** Galaxy OS web API reports live observation, not verified station/mast identity. */
+internal fun GalaxyRadioState.logType()=if(mode==GalaxyMode.FM&&hz in 87_500_000L..108_000_000L)"UKW-DX" else "SWL"
+internal fun RadioLogDraft.withGalaxyObservation(observation:GalaxyRadioState,now:LocalDateTime=LocalDateTime.now(ZoneOffset.UTC)):RadioLogDraft{
+    val type=observation.logType()
+    val frequency=if(type=="UKW-DX")String.format(Locale.US,"%.2f",observation.hz/1_000_000.0)
+        else String.format(Locale.US,"%.3f",observation.hz/1000.0).trimEnd('0').trimEnd('.')
+    return copy(type=type,date=now.toLocalDate().toString(),time=now.format(DateTimeFormatter.ofPattern("HH:mm")),
+        mode=observation.mode.name,frequency=frequency,station=observation.station.take(120),
+        pi="",ps="",signal="",otherQth="",country="",site="",language="",txLat="",txLon="",
+        notes="Galaxy OS · RSSI ${observation.rssi} · SNR ${observation.snr} dB")
+}

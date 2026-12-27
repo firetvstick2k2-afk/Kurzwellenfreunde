@@ -37,8 +37,8 @@ private val radioRed=Color(0xFFFF4A45)
 // A B C D E F G segments in standard seven-segment positions.
 private val digitSegments=intArrayOf(0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f)
 @Composable
-private fun RadioDigits(frequency:String){
-    Canvas(Modifier.fillMaxWidth().height(76.dp).semantics{contentDescription="Frequenz $frequency MHz"}){
+internal fun RadioDigits(frequency:String,unit:String="MHz"){
+    Canvas(Modifier.fillMaxWidth().height(76.dp).semantics{contentDescription="Frequenz $frequency $unit"}){
         val width=frequency.fold(0){total,c->total+if(c=='.')12 else 39}.toFloat()
         val scale=minOf(size.width/width,size.height/64f)
         val originX=(size.width-width*scale)/2

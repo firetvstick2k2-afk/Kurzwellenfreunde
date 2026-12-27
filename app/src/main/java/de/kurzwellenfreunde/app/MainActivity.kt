@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -145,7 +146,7 @@ private fun KurzwellenfreundeTheme(content: @Composable () -> Unit) {
 
 private enum class AppTab(val label: String) {
     HOME("Start"), BAND_MONITOR("HF"), LIVE("LIVE"), SEARCH("Sender"),
-    LOGBOOK("Logbuch"), ANTENNA("Antenne"), TEF("TEF6686"), MORE("Mehr")
+    LOGBOOK("Logbuch"), ANTENNA("Antenne"), TEF("TEF6686"), GALAXY("Galaxy OS"), MORE("Mehr")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -159,7 +160,8 @@ private fun KurzwellenfreundeApp() {
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     var logPrefill by remember { mutableStateOf<SenderScheduleEntry?>(null) }
     var tefPrefill by remember { mutableStateOf<TefLogSelection?>(null) }
-    val openLog: (SenderScheduleEntry) -> Unit = { entry -> tefPrefill=null; logPrefill = entry; selectedTab = AppTab.LOGBOOK }
+    var galaxyPrefill by remember { mutableStateOf<GalaxyRadioState?>(null) }
+    val openLog: (SenderScheduleEntry) -> Unit = { entry -> tefPrefill=null; galaxyPrefill=null; logPrefill = entry; selectedTab = AppTab.LOGBOOK }
     val context = LocalContext.current
     val preferences = remember {
         context.getSharedPreferences("kurzwellenfreunde_settings", Context.MODE_PRIVATE)
@@ -340,6 +342,7 @@ private fun KurzwellenfreundeApp() {
                                 AppTab.LOGBOOK -> Icons.Filled.MenuBook
                                 AppTab.ANTENNA -> Icons.Filled.Build
                                 AppTab.TEF -> Icons.Filled.Radio
+                                AppTab.GALAXY -> Icons.Filled.SmartToy
                                 AppTab.MORE -> Icons.Filled.Settings
                             }
                             val selected=selectedTab==tab
@@ -376,10 +379,11 @@ private fun KurzwellenfreundeApp() {
                 AppTab.SEARCH -> SenderSearchScreen(offlineMode, openLog)
                 AppTab.LIVE -> LiveOnAirScreen(offlineMode, gpsPending, gpsMessage, revision, openLog)
                 AppTab.BAND_MONITOR -> BandOpeningMonitorScreen(offlineMode, bandRepo)
-                AppTab.LOGBOOK -> RadioLogbookScreen(logPrefill,tefPrefill) { logPrefill = null;tefPrefill=null }
+                AppTab.LOGBOOK -> RadioLogbookScreen(logPrefill,tefPrefill,galaxyPrefill) { logPrefill = null;tefPrefill=null;galaxyPrefill=null }
                 AppTab.TEF -> TefDxScreen(preferences.getString("location_value","").orEmpty().takeIf{
                     preferences.getString("location_type","") in listOf("gps","locator")
-                }.orEmpty(),offlineMode=offlineMode,onLog={selection->logPrefill=null;tefPrefill=selection;selectedTab=AppTab.LOGBOOK})
+                }.orEmpty(),offlineMode=offlineMode,onLog={selection->logPrefill=null;galaxyPrefill=null;tefPrefill=selection;selectedTab=AppTab.LOGBOOK})
+                AppTab.GALAXY -> GalaxyOsScreen(onLog={observation->logPrefill=null;tefPrefill=null;galaxyPrefill=observation;selectedTab=AppTab.LOGBOOK})
                 AppTab.ANTENNA -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Antenne",fontSize=26.sp,fontWeight=FontWeight.Bold)
