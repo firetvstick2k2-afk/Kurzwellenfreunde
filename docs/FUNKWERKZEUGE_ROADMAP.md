@@ -57,3 +57,4 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 
 - [x] #114 CI und Detailkarte auf S22 bestätigt (Live-Daten, Zoomen, Senderpunkt, Logbuch 2,6 km); gelber Auswahlweg noch offen.
 - [~] #115 lokale TEF-Fernsteuerung mit manuellem Einstellen und 50/100-kHz-Schritten nach explizitem Einschalten. Protokoll aus öffentlich dokumentierter Firmware, echte Telemetriebestätigung; CI/Mod16-Gerätetest offen. [Details](UKW_DX_LOG.md). ATS-Mini-Steuerung und Suchlauf bleiben spätere Pakete.
+- [~] #116: automatische Protokollwahl für Megatron Mod16 und Stock DP-666, Firmware-Kennung aus 9100, App-Protokoll und StationList, höchstens ein sicherer Alternativversuch derselben ausdrücklich gewünschten Frequenz. Legacy-9030 nur mit frischem Frequenzdatagramm. CI und beide Gerätetests offen. [Details](UKW_DX_LOG.md).

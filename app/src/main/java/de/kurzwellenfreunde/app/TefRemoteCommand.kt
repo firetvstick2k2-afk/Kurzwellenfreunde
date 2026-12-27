@@ -4,10 +4,16 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+internal enum class TefRemoteProtocol(val label:String){
+    APP("App-Protokoll"), STATION_LIST("StationList");
+    fun other()=if(this==APP)STATION_LIST else APP
+}
+internal enum class TefTuneDecision { WAIT, CONFIRMED, TRY_OTHER, STOP }
+
 /**
- * StationList frequency request, UDP 9031. Frequency is an integer in Hz.
- * Reference: PE5PVB v2.00 and main, src/comms.cpp (see UKW_DX_LOG.md).
- * Independent implementation; only manual FM receiver tuning is supported.
+ * Both documented PE5PVB UDP 9031 manual FM tuning formats.
+ * App protocol: *T and frequency in 10 kHz units; StationList: integer Hz.
+ * See UKW_DX_LOG.md for the firmware and Mod16 compatibility references.
  */
 internal object TefRemoteCommand {
     const val PORT=9031
@@ -24,7 +30,38 @@ internal object TefRemoteCommand {
     fun nearest(mhz:Double):Int=(mhz*100).roundToInt()
     fun label(frequency:Int):String=String.format(Locale.GERMANY,"%.2f",frequency/100.0)
     // NUL terminator also accommodates older firmware's C-string receiver.
-    fun payload(frequency:Int):String?=frequency.takeIf{it in range}?.let{"from=StationList;freq="+it*10_000+"\u0000"}
+    fun payload(frequency:Int,protocol:TefRemoteProtocol):String?=frequency.takeIf{it in range}?.let{
+        when(protocol){
+            TefRemoteProtocol.APP -> "*T"+it+"\u0000"
+            TefRemoteProtocol.STATION_LIST -> "from=StationList;freq="+it*10_000+"\u0000"
+        }
+    }
+    fun supported(frequency:Int)=frequency in range
+    fun preferred(port:Int,version:String,learned:TefRemoteProtocol?=null):TefRemoteProtocol{
+        if(learned!=null)return learned
+        if(Regex("(?i)mod\\s*(16|17)\\b").containsMatchIn(version))return TefRemoteProtocol.APP
+        if(port==9030)return TefRemoteProtocol.STATION_LIST
+        // Newer stock versions have the mobile control protocol from 2.11.23.
+        // Unrecognized versions use the modern logger protocol first.
+        val stock=Regex("(?i)^v?(\\d{1,2})\\.(\\d{1,2})(?:\\.(\\d{1,2}))?$").matchEntire(version.trim())
+        if(stock!=null){
+            val major=stock.groupValues[1].toInt()
+            val minor=stock.groupValues[2].toInt()
+            val patch=stock.groupValues[3].toIntOrNull()?:0
+            if(major==2&&minor==0&&patch==15)return TefRemoteProtocol.APP // Mod firmware may omit its suffix.
+            if(major*10_000+minor*100+patch<21123)return TefRemoteProtocol.STATION_LIST
+        }
+        return TefRemoteProtocol.APP
+    }
+    // A single alternative command is permitted only with a NEW actual report
+    // of the unchanged original frequency, not a stale signal/PS/PI snapshot.
+    fun decide(target:Int,original:Int,sent:Long,received:Long?,mhz:Double?,now:Long,alternativeUsed:Boolean):TefTuneDecision{
+        val fresh=received!=null&&received>sent&&now-received in 0L..6_000L&&mhz!=null
+        if(fresh&&matches(target,mhz!!))return TefTuneDecision.CONFIRMED
+        if(fresh&&!matches(original,mhz!!))return TefTuneDecision.STOP
+        if(now-sent<5_000L)return TefTuneDecision.WAIT
+        return if(fresh&&!alternativeUsed)TefTuneDecision.TRY_OTHER else TefTuneDecision.STOP
+    }
     fun matches(frequency:Int,mhz:Double):Boolean=mhz.isFinite()&&abs(mhz-frequency/100.0)<0.001
     fun canSend(requestedSource:String,observedSource:String?,received:Long,requested:Long,now:Long,frequency:Int):Boolean=
         requestedSource==observedSource&&TefTelemetryParser.localIp(requestedSource)==requestedSource&&

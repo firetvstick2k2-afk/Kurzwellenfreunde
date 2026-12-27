@@ -28,16 +28,20 @@ import java.net.SocketTimeoutException
 import java.util.Locale
 import java.net.NetworkInterface
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.channels.Channel
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 
-private data class TefTuneRequest(val source:String,val frequency:Int,val requested:Long)
-private data class TefTunePending(val frequency:Int,val sent:Long)
+private data class TefTuneRequest(val source:String,val frequency:Int,val original:Int,val port:Int,val requested:Long,val epoch:Long)
+private data class TefTunePending(val request:TefTuneRequest,val protocol:TefRemoteProtocol,val sent:Long,val triedOther:Boolean=false)
 private class TefRemoteSession {
     val armed=AtomicBoolean(false)
+    val epoch=AtomicLong(0)
     val requests=Channel<TefTuneRequest>(1)
-    fun disarm(){armed.set(false);requests.tryReceive()}
+    fun arm(){epoch.incrementAndGet();armed.set(true)}
+    fun disarm(){armed.set(false);epoch.incrementAndGet();requests.tryReceive()}
+    fun armedFor(request:TefTuneRequest)=armed.get()&&epoch.get()==request.epoch
 }
 
 // A packet must have arrived from this actual on-link peer before a command is
@@ -54,7 +58,7 @@ private fun onLocalLink(source:String):Boolean=runCatching{
     }
 }.getOrDefault(false)
 
-private data class FreshTef(val data:TefTelemetry,val received:Long,val port:Int)
+private data class FreshTef(val data:TefTelemetry,val received:Long,val port:Int,val frequencyReceived:Long=received)
 private data class TefStatus(
     val network:String="",val source:String="",val modern:Int=0,val legacy:Int=0,
     val rejected:Int=0,val other:Int=0,val hint:String="",val unavailable:String=""
@@ -118,21 +122,20 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
     var tuneMessage by remember(remote){mutableStateOf("")}
     DisposableEffect(remote){onDispose{remote.disarm();remote.requests.close()}}
     LaunchedEffect(snapshot?.port,active){
-        if(!active||snapshot?.port!=9100){
-            remote.disarm();remoteEnabled=false;tuneBusy=false
-        }
+        // A change of receive protocol (or loss of live data) invalidates commands.
+        remote.disarm();remoteEnabled=false;tuneBusy=false
     }
     fun requestTune(frequency:Int){
         val current=snapshot
         val source=TefTelemetryParser.localIp(status.source)
         if(!hero||!active||!remoteEnabled||!remote.armed.get()||tuneBusy||
-            current==null||current.port!=9100||source==null||
-            SystemClock.elapsedRealtime()-current.received>6_000||
-            TefRemoteCommand.payload(frequency)==null)return
+            current==null||source==null||
+            SystemClock.elapsedRealtime()-current.frequencyReceived !in 0L..6_000L||
+            !TefRemoteCommand.supported(frequency))return
         if(TefRemoteCommand.matches(frequency,current.data.mhz)){
             tuneMessage="Radio ist bereits auf dieser Frequenz.";return
         }
-        if(remote.requests.trySend(TefTuneRequest(source,frequency,SystemClock.elapsedRealtime())).isSuccess){
+        if(remote.requests.trySend(TefTuneRequest(source,frequency,TefRemoteCommand.nearest(current.data.mhz),current.port,SystemClock.elapsedRealtime(),remote.epoch.get())).isSuccess){
             tuneBusy=true;tuneMessage="Abstimmbefehl wird vorbereitet …"
         }
     }
@@ -178,6 +181,7 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                     var hint=""
                     var modernData:FreshTef?=null
                     var pending:TefTunePending?=null
+                    val learned=mutableMapOf<Int,TefRemoteProtocol>()
                     var lastStatus=0L
                     val assembler=LegacyTefAssembler()
                     val buffer=ByteArray(4097)
@@ -206,49 +210,96 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                             if(!valid)rejected=(rejected+1).coerceAtMost(999_999)
                         }
                         val now=SystemClock.elapsedRealtime()
-                        // One explicit command at a time; don't retry automatically.
-                        // A fresh 9100 report from the same source is the confirmation.
-                        if(!remote.armed.get())pending=null
-                        pending?.let{sent->
-                            val confirmed=modernData?.let{it.received>sent.sent&&TefRemoteCommand.matches(sent.frequency,it.data.mhz)}==true
-                            if(confirmed||now-sent.sent>=5_000){
-                                pending=null
-                                withContext(Dispatchers.Main){
-                                    tuneBusy=false
-                                    tuneMessage=if(confirmed)"Vom TEF bestätigt: "+TefRemoteCommand.label(sent.frequency)+" MHz"
-                                    else "Keine Bestätigung vom Radio. Menü am TEF schließen und erneut versuchen."
+                        // Prefer complete 9100 telemetry; legacy confirmation uses the timestamp
+                        // of an actual frequency datagram, never a new signal/RDS-only report.
+                        val current=modernData?.takeIf{now-it.received<=6_000}
+                            ?:assembler.snapshot(now)?.let{data->
+                                assembler.frequencyReceivedAt?.let{seen->FreshTef(data,now,9030,seen)}
+                            }
+                        fun sendTune(request:TefTuneRequest,protocol:TefRemoteProtocol):Long?{
+                            val receiver=sockets.firstOrNull{it.first==request.port}?.second?:return null
+                            val bytes=TefRemoteCommand.payload(request.frequency,protocol)?.toByteArray(Charsets.US_ASCII)?:return null
+                            if(!hero||!remote.armedFor(request)||!isActive||source!=request.source||!onLocalLink(request.source))return null
+                            val sentAt=SystemClock.elapsedRealtime()
+                            receiver.send(DatagramPacket(bytes,bytes.size,InetAddress.getByName(request.source),TefRemoteCommand.PORT))
+                            return sentAt
+                        }
+                        if(pending?.let{!remote.armedFor(it.request)}==true)pending=null
+                        pending?.let{attempt->
+                            val req=attempt.request
+                            val report=current?.takeIf{it.port==req.port&&source==req.source}
+                            val decision=TefRemoteCommand.decide(req.frequency,req.original,attempt.sent,
+                                report?.frequencyReceived,report?.data?.mhz,now,attempt.triedOther)
+                            when(decision){
+                                TefTuneDecision.WAIT -> Unit
+                                TefTuneDecision.CONFIRMED -> {
+                                    pending=null
+                                    // This is the last successful variant, not an asserted firmware identity.
+                                    learned[req.port]=attempt.protocol
+                                    withContext(Dispatchers.Main){
+                                        if(remote.armedFor(req)){
+                                            tuneBusy=false;tuneInput=TefRemoteCommand.label(req.frequency)
+                                            tuneMessage="Vom TEF bestätigt: "+tuneInput+" MHz · "+attempt.protocol.label
+                                        }
+                                    }
+                                }
+                                TefTuneDecision.TRY_OTHER -> {
+                                    val alternative=attempt.protocol.other()
+                                    val sentAt=runCatching{sendTune(req,alternative)}.getOrNull()
+                                    if(sentAt!=null){
+                                        pending=TefTunePending(req,alternative,sentAt,true)
+                                        withContext(Dispatchers.Main){
+                                            if(remote.armedFor(req))tuneMessage="Automatische Protokollwahl: "+alternative.label+" · "+TefRemoteCommand.label(req.frequency)+" MHz"
+                                        }
+                                    }else{
+                                        pending=null
+                                        withContext(Dispatchers.Main){
+                                            if(remote.armedFor(req)){tuneBusy=false;tuneMessage="Netzwerkwechsel oder lokaler Versand nicht möglich. Kein weiterer Befehl."}
+                                        }
+                                    }
+                                }
+                                TefTuneDecision.STOP -> {
+                                    pending=null
+                                    withContext(Dispatchers.Main){
+                                        if(remote.armedFor(req)){
+                                            tuneBusy=false
+                                            tuneMessage="Keine passende Frequenzbestätigung. Menü am TEF schließen, Live-Daten prüfen und erneut versuchen."
+                                        }
+                                    }
                                 }
                             }
                         }
                         remote.requests.tryReceive().getOrNull()?.let{request->
-                            val current=modernData
-                            val payload=TefRemoteCommand.payload(request.frequency)
-                            val receiver=sockets.firstOrNull{it.first==9100}?.second
-                            val allowed=hero&&remote.armed.get()&&pending==null&&isActive&&
-                                current!=null&&TefRemoteCommand.canSend(request.source,source,current.received,request.requested,now,request.frequency)&&
-                                payload!=null&&receiver!=null&&
-                                onLocalLink(request.source)
+                            val allowed=hero&&remote.armedFor(request)&&pending==null&&isActive&&
+                                current!=null&&current.port==request.port&&
+                                TefRemoteCommand.matches(request.original,current.data.mhz)&&
+                                TefRemoteCommand.canSend(request.source,source,current.frequencyReceived,request.requested,now,request.frequency)
                             if(!allowed){
-                                withContext(Dispatchers.Main){tuneBusy=false;tuneMessage="Kein frischer lokaler TEF-Empfang oder Netzwerkwechsel. Nicht gesendet."}
+                                withContext(Dispatchers.Main){
+                                    if(remote.armedFor(request)){tuneBusy=false;tuneMessage="Keine frische, unveränderte lokale Frequenz oder Netzwerkwechsel. Nicht gesendet."}
+                                }
                             }else{
                                 try{
-                                    if(remote.armed.get()&&isActive){
-                                        val bytes=payload!!.toByteArray(Charsets.US_ASCII)
-                                        val sentAt=SystemClock.elapsedRealtime()
-                                        receiver!!.send(DatagramPacket(bytes,bytes.size,InetAddress.getByName(request.source),TefRemoteCommand.PORT))
-                                        pending=TefTunePending(request.frequency,sentAt)
-                                        withContext(Dispatchers.Main){tuneMessage="Warte auf Bestätigung: "+TefRemoteCommand.label(request.frequency)+" MHz"}
-                                    }else withContext(Dispatchers.Main){tuneBusy=false}
+                                    val protocol=TefRemoteCommand.preferred(request.port,current!!.data.firmwareVersion,learned[request.port])
+                                    val sentAt=sendTune(request,protocol)
+                                    if(sentAt!=null){
+                                        pending=TefTunePending(request,protocol,sentAt)
+                                        withContext(Dispatchers.Main){
+                                            if(remote.armedFor(request))tuneMessage="Warte auf Bestätigung: "+TefRemoteCommand.label(request.frequency)+" MHz · "+protocol.label
+                                        }
+                                    }else withContext(Dispatchers.Main){
+                                        if(remote.armedFor(request)){tuneBusy=false;tuneMessage="Lokaler Abstimmbefehl nicht gesendet."}
+                                    }
                                 }catch(cancelled:CancellationException){throw cancelled}
                                 catch(_:Exception){
-                                    withContext(Dispatchers.Main){tuneBusy=false;tuneMessage="Abstimmbefehl konnte lokal nicht gesendet werden."}
+                                    withContext(Dispatchers.Main){
+                                        if(remote.armedFor(request)){tuneBusy=false;tuneMessage="Abstimmbefehl konnte lokal nicht gesendet werden."}
+                                    }
                                 }
                             }
                         }
                         if(now-lastStatus>=500){
                             lastStatus=now
-                            val current=modernData?.takeIf{now-it.received<=6_000}
-                                ?:assembler.snapshot(now)?.let{FreshTef(it,now,9030)}
                             val state=TefStatus(route,source.orEmpty(),modern,legacy,rejected,other,hint,unavailableText)
                             withContext(Dispatchers.Main){status=state;snapshot=current}
                         }
@@ -287,31 +338,34 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                         Text("PI: "+current.data.pi.ifBlank{"–"}+"  ·  "+(current.data.dbuv?.let{String.format(Locale.GERMANY,"%.1f dBµV",it)}?:"Pegel: –"))
                     }else Text(listOf("PI: "+current.data.pi.ifBlank{"–"},"PS: "+current.data.ps.ifBlank{"–"},current.data.dbuv?.let{"$it dBµV"}?:"Pegel: –").joinToString(" · "))
                     Text(if(current.port==9030)"StationList 9030 · Teilmeldungen; Werte am Radio vergleichen." else "Logger 9100",style=MaterialTheme.typography.bodySmall)
-                    if(hero&&current.port==9100){
+                    if(hero&&current.data.firmwareVersion.isNotBlank())Text("Firmware: "+current.data.firmwareVersion,style=MaterialTheme.typography.bodySmall)
+                    if(hero){
                         HorizontalDivider()
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                             Text("TEF-Fernsteuerung",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f).padding(top=12.dp))
                             Switch(checked=remoteEnabled,onCheckedChange={enabled->
                                 remoteEnabled=enabled
-                                if(enabled){remote.armed.set(true);tuneInput=TefRemoteCommand.label(TefRemoteCommand.nearest(current.data.mhz));tuneMessage=""}
+                                if(enabled){remote.arm();tuneInput=TefRemoteCommand.label(TefRemoteCommand.nearest(current.data.mhz));tuneMessage=""}
                                 else{remote.disarm();tuneBusy=false;tuneMessage=""}
                             })
                         }
                         if(remoteEnabled){
-                            Text("Nur dein erkanntes Radio im eigenen WLAN/Hotspot · UDP 9031. Direkte Abstimmung im UKW-Band; kein automatischer Suchlauf.",style=MaterialTheme.typography.bodySmall)
+                            Text("Automatische Protokollwahl: App (Megatron / neuer Stock) oder StationList. Nur lokaler UKW-Abstimmbefehl; kein Suchlauf.",style=MaterialTheme.typography.bodySmall)
+                            val freshFrequency=SystemClock.elapsedRealtime()-current.frequencyReceived in 0L..6_000L
+                            if(!freshFrequency)Text("Keine frische Frequenzmeldung. Bei StationList am Radio kurz abstimmen.",style=MaterialTheme.typography.bodySmall)
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 FilterChip(selected=step==5,onClick={step=5},label={Text("50 kHz")})
                                 FilterChip(selected=step==10,onClick={step=10},label={Text("100 kHz")})
                             }
                             val here=TefRemoteCommand.nearest(current.data.mhz)
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                OutlinedButton(enabled=!tuneBusy&&TefRemoteCommand.payload(here-step)!=null,onClick={requestTune(here-step)},modifier=Modifier.weight(1f)){Text("− ${step*10} kHz")}
-                                OutlinedButton(enabled=!tuneBusy&&TefRemoteCommand.payload(here+step)!=null,onClick={requestTune(here+step)},modifier=Modifier.weight(1f)){Text("＋ ${step*10} kHz")}
+                                OutlinedButton(enabled=!tuneBusy&&freshFrequency&&TefRemoteCommand.supported(here-step),onClick={requestTune(here-step)},modifier=Modifier.weight(1f)){Text("− ${step*10} kHz")}
+                                OutlinedButton(enabled=!tuneBusy&&freshFrequency&&TefRemoteCommand.supported(here+step),onClick={requestTune(here+step)},modifier=Modifier.weight(1f)){Text("＋ ${step*10} kHz")}
                             }
                             OutlinedTextField(tuneInput,{tuneInput=it.take(7)},label={Text("Frequenz MHz")},singleLine=true,
                                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
                             val target=TefRemoteCommand.parse(tuneInput)
-                            Button(enabled=target!=null&&!tuneBusy,onClick={target?.let(::requestTune)},modifier=Modifier.fillMaxWidth()){Text("Frequenz einstellen")}
+                            Button(enabled=target!=null&&!tuneBusy&&freshFrequency,onClick={target?.let(::requestTune)},modifier=Modifier.fillMaxWidth()){Text("Frequenz einstellen")}
                             if(target==null)Text("87,50–107,99 MHz · Schritte von 10 kHz.",style=MaterialTheme.typography.bodySmall)
                             if(tuneMessage.isNotBlank())Text(tuneMessage,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.tertiary)
                         }else Text("Optional aktivieren, um das Radio abzustimmen.",style=MaterialTheme.typography.bodySmall)

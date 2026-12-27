@@ -3,7 +3,7 @@ package de.kurzwellenfreunde.app
 import java.util.Locale
 import kotlin.math.round
 
-internal data class TefTelemetry(val mhz:Double,val pi:String,val ps:String,val dbuv:Double?)
+internal data class TefTelemetry(val mhz:Double,val pi:String,val ps:String,val dbuv:Double?,val firmwareVersion:String="")
 internal object TefTelemetryParser {
     // PE5PVB UDP broadcast protocol, port 9100, src/logbook.cpp (see UKW_DX_LOG.md).
     // Only the format is used; independent decoder. Never sends a command to the radio.
@@ -39,7 +39,8 @@ internal object TefTelemetryParser {
                 else->null
             }
         }else null
-        return TefTelemetry(mhz,pi,ps,level?.takeIf{it in -40.0..140.0}?.let{round(it*10)/10})
+        val firmware=f[1].trim().takeIf{it.length<=40&&it.none{c->c.isISOControl()}}.orEmpty()
+        return TefTelemetry(mhz,pi,ps,level?.takeIf{it in -40.0..140.0}?.let{round(it*10)/10},firmware)
     }
     // Local troubleshooting only: first ten fields of a recognized TEF header.
     // No RT/PS payloads, no storage or network transfer.
@@ -69,8 +70,11 @@ internal class LegacyTefAssembler {
     private var ps=""
     private var level:Double?=null
     private var last:Long?=null
+    // Only an actual frequency datagram can confirm a tuning command.
+    var frequencyReceivedAt:Long?=null
+        private set
     private val pattern=Regex("^from=TEF_tuner[ _]([0-9]{1,3});(freq|PI|PS|RcvLevel)=([^\\r\\n]*)$")
-    private fun reset(){id=null;mhz=null;pi="";ps="";level=null;last=null}
+    private fun reset(){id=null;mhz=null;pi="";ps="";level=null;last=null;frequencyReceivedAt=null}
     fun accept(row:String,now:Long):Boolean{
         if(row.length>256)return false
         if(last?.let{now-it>6_000}==true)reset()
@@ -84,6 +88,7 @@ internal class LegacyTefAssembler {
                 val next=(hz/1_000_000.0).takeIf{it in 87.5..108.0}
                 if(next!=mhz||next==null){pi="";ps="";level=null}
                 mhz=next
+                frequencyReceivedAt=now.takeIf{next!=null}
             }
             "PI"->{
                 if(mhz==null)return true

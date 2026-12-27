@@ -8,6 +8,8 @@ class TefTelemetryTest {
         val d=TefTelemetryParser.parse(packet())!!
         assertEquals(99.2,d.mhz,0.001)
         assertEquals("D123",d.pi);assertEquals("TEST FM",d.ps)
+        assertEquals("test",d.firmwareVersion)
+        assertEquals("2.00.15 Mod16",TefTelemetryParser.parse(packet().replace(",test,0,",",2.00.15 Mod16,0,"))!!.firmwareVersion)
         assertEquals(42.5,d.dbuv!!,0.01)
         assertEquals(40.0,TefTelemetryParser.parse(packet(signal="50.875 dBf"))!!.dbuv!!,0.01)
         assertEquals("",TefTelemetryParser.parse(packet(pi="0000"))!!.pi)
@@ -48,10 +50,13 @@ class TefTelemetryTest {
         assertTrue(d.accept("from=TEF_tuner 1;PS=4D55454E53544552",400))
         assertTrue(d.accept("from=TEF_tuner 1;RcvLevel=42",500))
         assertEquals(TefTelemetry(95.4,"D399","MUENSTER",42.0),d.snapshot(500))
+        assertEquals(200L,d.frequencyReceivedAt)
         assertFalse(d.accept("from=TEF_tuner 2;freq=98500000",600))
         assertTrue(d.accept("from=TEF_tuner_1;freq=98500000",700))
         assertEquals(TefTelemetry(98.5,"","",null),d.snapshot(700))
+        assertEquals(700L,d.frequencyReceivedAt)
         assertNull(d.snapshot(7_000))
+        assertNull(d.frequencyReceivedAt)
         assertTrue(d.accept("from=TEF_tuner 1;RcvLevel=30",7_100))
         assertNull(d.snapshot(7_100))
     }
