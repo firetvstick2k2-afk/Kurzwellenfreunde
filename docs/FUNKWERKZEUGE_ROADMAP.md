@@ -62,3 +62,5 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 - [~] #117: Galaxy-OS-inspiriertes Radio-Cockpit, Autoverbindung, RT-Lauftext, PI/Pegel/Stereo, Map, Suchlauf/Scan und RDS-Reset, 10/50/100 kHz mit Punkteingabe, abschließender Logbuch-Button. CI/Hardwaretest offen.
 - [x] #117 CI und Cockpit-Darstellung am S22 bestätigt; weitere Scan-Gerätetests offen.
 - [~] #118 TEF6686-Bezeichnungen oben und in der Navigation; anschließend eigener Galaxy-OS-Steuerbereich für ATS Mini.
+- [x] #117: Suche vor/zurück am Megatron bestätigt; DX-Bandscan ohne Ergebnisliste/Ende gemeldet.
+- [~] #119: tatsächliche lokale Scan-Messpunkte mit RDS/Pegel, Bandende-Erkennung und bestätigtem Stopp, keine Änderung der TEF-Kanalspeicher. CI/Gerätetest offen.

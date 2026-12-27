@@ -129,6 +129,11 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
     var tuneBusy by remember(remote){mutableStateOf(false)}
     var tuneMessage by remember(remote){mutableStateOf("")}
     var confirmedProtocol by remember(remote){mutableStateOf<TefRemoteProtocol?>(null)}
+    // Results remain visible after end or disconnect; only this screen session owns them.
+    var scanRows by remember{mutableStateOf<List<TefScanReading>>(emptyList())}
+    var scanStatus by remember{mutableStateOf("")}
+    var showScanResults by remember{mutableStateOf(true)}
+    var scanLimit by remember{mutableIntStateOf(12)}
     DisposableEffect(remote){onDispose{remote.disarm();remote.requests.close()}}
     LaunchedEffect(snapshot?.port,active){
         // A change of receive protocol (or loss of live data) invalidates commands.
@@ -206,6 +211,8 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                     var actionPending:TefActionPending?=null
                     var ownedScan:TefTuneRequest?=null
                     var scanSeen=false
+                    var scanCollector:TefScanCollector?=null
+                    var endStopSent=false
                     val learned=mutableMapOf<Int,TefRemoteProtocol>()
                     var lastStatus=0L
                     val assembler=LegacyTefAssembler()
@@ -239,7 +246,11 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                             val row=String(buffer,0,packet.length,Charsets.UTF_8)
                             val valid=if(port==9100){
                                 val data=TefTelemetryParser.parse(row)
-                                if(data!=null){modernData=FreshTef(data,now,9100);hint=""}
+                                if(data!=null){
+                                    modernData=FreshTef(data,now,9100);hint=""
+                                    // Record every actual 9100 report received for our app-started scan.
+                                    ownedScan?.takeIf{it.source==address&&remote.armedFor(it)}?.let{scanCollector?.observe(data)}
+                                }
                                 else if(source==null||source==address){
                                     hint=TefTelemetryParser.diagnosticHeader(row)
                                 }
@@ -263,8 +274,14 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                             receiver.send(DatagramPacket(bytes,bytes.size,InetAddress.getByName(request.source),TefRemoteCommand.PORT))
                             return sentAt
                         }
-                        if(ownedScan?.let{!remote.armedFor(it)}==true||ownedScan!=null&&current?.port!=9100)stopOwnedScan()
-                        if(ownedScan!=null&&scanSeen&&current?.data?.scanActive==false){ownedScan=null;scanSeen=false}
+                        if(ownedScan?.let{!remote.armedFor(it)}==true||ownedScan!=null&&current?.port!=9100){
+                            stopOwnedScan()
+                            withContext(Dispatchers.Main){scanStatus="Verbindung/Steuerung beendet. Scan ggf. am Radio stoppen."}
+                        }
+                        if(ownedScan!=null&&scanSeen&&current?.data?.scanActive==false){
+                            ownedScan=null;scanSeen=false
+                            withContext(Dispatchers.Main){scanStatus=if(endStopSent)"Bandende erreicht · Scan beendet" else "TEF meldet Scan beendet"}
+                        }
                         if(actionPending?.let{!remote.armedFor(it.request)}==true)actionPending=null
                         actionPending?.let{attempt->
                             val req=attempt.request
@@ -275,10 +292,22 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                             if(outcome!=TefControlDecision.WAIT){
                                 actionPending=null
                                 if(action==TefControlAction.SCAN_START){
-                                    if(outcome==TefControlDecision.CONFIRMED)scanSeen=true
-                                    else stopOwnedScan()
+                                    if(outcome==TefControlDecision.CONFIRMED){
+                                        scanSeen=true
+                                        withContext(Dispatchers.Main){if(remote.armedFor(req))scanStatus="DX-Scan läuft · empfangene Messpunkte"}
+                                    }else{
+                                        stopOwnedScan()
+                                        withContext(Dispatchers.Main){if(remote.armedFor(req))scanStatus="Scanstart nicht bestätigt. Bitte am Radio prüfen."}
+                                    }
                                 }
-                                if(action==TefControlAction.SCAN_STOP&&outcome==TefControlDecision.CONFIRMED){ownedScan=null;scanSeen=false}
+                                if(action==TefControlAction.SCAN_STOP){
+                                    if(outcome==TefControlDecision.CONFIRMED){ownedScan=null;scanSeen=false}
+                                    withContext(Dispatchers.Main){
+                                        if(remote.armedFor(req))scanStatus=if(outcome==TefControlDecision.CONFIRMED)
+                                            if(endStopSent)"Bandende erreicht · Scan beendet" else "DX-Scan beendet"
+                                        else if(endStopSent)"Bandende erreicht · Stop gesendet, Bestätigung fehlt" else "Stop gesendet, Bestätigung fehlt"
+                                    }
+                                }
                                 withContext(Dispatchers.Main){
                                     if(remote.armedFor(req)){
                                         tuneBusy=false
@@ -294,6 +323,32 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                                             else -> "Suchlauf gesendet, keine neue Frequenz bestätigt."
                                         }
                                     }
+                                }
+                            }
+                        }
+                        // A single, explicitly started pass ends at the upper band edge or wrap.
+                        // Use the documented stop command once, then wait for the real scan flag.
+                        ownedScan?.let{started->
+                            val report=current?.takeIf{it.port==9100&&source==started.source}
+                            if(scanCollector?.bandEnd==true&&!endStopSent&&actionPending==null&&
+                                remote.armedFor(started)&&report!=null&&report.data.scanActive==true&&
+                                now-report.frequencyReceived in 0L..6_000L&&onLocalLink(started.source)){
+                                endStopSent=true
+                                val receiver=sockets.firstOrNull{it.first==9100}?.second
+                                val sentAt=runCatching{
+                                    if(receiver==null||!remote.armedFor(started))return@runCatching null
+                                    val bytes=TefControlAction.SCAN_STOP.payload().toByteArray(Charsets.US_ASCII)
+                                    val sent=SystemClock.elapsedRealtime()
+                                    receiver.send(DatagramPacket(bytes,bytes.size,InetAddress.getByName(started.source),TefRemoteCommand.PORT))
+                                    sent
+                                }.getOrNull()
+                                if(sentAt!=null){
+                                    actionPending=TefActionPending(started.copy(action=TefControlAction.SCAN_STOP,requested=now),sentAt)
+                                    withContext(Dispatchers.Main){
+                                        if(remote.armedFor(started)){tuneBusy=true;scanStatus="Bandende erreicht · stoppe Scan …"}
+                                    }
+                                }else withContext(Dispatchers.Main){
+                                    scanStatus="Bandende erreicht · Stop nicht gesendet, am Radio prüfen"
                                 }
                             }
                         }
@@ -369,7 +424,13 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                                 }.getOrNull() else null
                                 if(sentAt!=null){
                                     actionPending=TefActionPending(request,sentAt)
-                                    if(action==TefControlAction.SCAN_START){ownedScan=request;scanSeen=false}
+                                    if(action==TefControlAction.SCAN_START){
+                                        ownedScan=request;scanSeen=false;endStopSent=false
+                                        scanCollector=TefScanCollector(request.original)
+                                        withContext(Dispatchers.Main){
+                                            scanRows=emptyList();scanLimit=12;showScanResults=true;scanStatus="DX-Scan angefordert …"
+                                        }
+                                    }
                                     withContext(Dispatchers.Main){
                                         if(remote.armedFor(request))tuneMessage=action.label+" · warte auf Live-Daten"
                                     }
@@ -409,7 +470,8 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                         if(now-lastStatus>=500){
                             lastStatus=now
                             val state=TefStatus(route,source.orEmpty(),modern,legacy,rejected,other,hint,unavailableText)
-                            withContext(Dispatchers.Main){status=state;snapshot=current}
+                            val rows=scanCollector?.readings()
+                            withContext(Dispatchers.Main){status=state;snapshot=current;if(rows!=null)scanRows=rows}
                         }
                     }
                     }finally{stopOwnedScan()}
@@ -423,6 +485,7 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
     }
     fun startAuto(){error="";manualSource=null;active=true}
     fun disconnect(){
+        if(snapshot?.data?.scanActive==true||scanStatus.contains("angefordert")||scanStatus.contains("stoppe Scan"))scanStatus="Verbindung getrennt. Scan ggf. am Radio stoppen."
         remote.disarm();remoteEnabled=false
         if(status.source.isNotBlank())ip=status.source
         active=false;snapshot=null
@@ -464,7 +527,10 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                         Switch(checked=remoteEnabled,onCheckedChange={enabled->
                             remoteEnabled=enabled
                             if(enabled){remote.arm();tuneInput=TefRemoteCommand.inputLabel(TefRemoteCommand.nearest(current.data.mhz));tuneMessage=""}
-                            else{remote.disarm();tuneBusy=false;tuneMessage=""}
+                            else{
+                                if(current.data.scanActive==true||scanStatus.contains("angefordert"))scanStatus="Fernsteuerung aus. Scan ggf. am Radio stoppen."
+                                remote.disarm();tuneBusy=false;tuneMessage=""
+                            }
                         })
                     }
                     val freshFrequency=SystemClock.elapsedRealtime()-current.frequencyReceived in 0L..6_000L
@@ -482,6 +548,8 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                         Text(if(scanning)"■ DX-Scan stoppen" else "▶ DX-Scan starten")
                     }
                     if(scanning)Text("Scan vom Radio gemeldet. Bei Verbindungsverlust ggf. direkt am TEF stoppen.",color=MaterialTheme.colorScheme.tertiary,style=MaterialTheme.typography.bodySmall)
+                    TefScanResults(scanStatus,scanRows,scanLimit,showScanResults,ready,
+                        onToggle={showScanResults=!showScanResults},onMore={scanLimit+=24},onTune={requestTune(it)})
                     if(remoteEnabled&&!extraAvailable)Text("Suchlauf/RDS-Reset benötigen das App-Protokoll.",style=MaterialTheme.typography.bodySmall)
                     if(remoteEnabled&&!freshFrequency)Text("Keine frische Frequenzmeldung. Bei StationList am Radio kurz abstimmen.",style=MaterialTheme.typography.bodySmall)
                     HorizontalDivider()
@@ -502,7 +570,11 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                         OutlinedButton(enabled=ready&&TefRemoteCommand.supported(here+step),onClick={requestTune(here+step)},modifier=Modifier.weight(1f)){Text("＋ ${step*10} kHz")}
                     }
                     if(tuneMessage.isNotBlank())Text(tuneMessage,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.tertiary)
-                }else if(active&&status.legacy>0)Text("StationList-Daten vorhanden. Bitte einmal am TEF abstimmen.",style=MaterialTheme.typography.bodySmall)
+                }else{
+                    if(active&&status.legacy>0)Text("StationList-Daten vorhanden. Bitte einmal am TEF abstimmen.",style=MaterialTheme.typography.bodySmall)
+                    TefScanResults(scanStatus,scanRows,scanLimit,showScanResults,false,
+                        onToggle={showScanResults=!showScanResults},onMore={scanLimit+=24},onTune={})
+                }
                 TextButton(onClick={showDetails=!showDetails},modifier=Modifier.fillMaxWidth()){Text(if(showDetails)"Verbindungsdetails ausblenden" else "Verbindungsdetails anzeigen")}
             }else{
                 Text("TEF6686 · Live-Daten",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
@@ -539,5 +611,30 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                 },modifier=Modifier.fillMaxWidth()){Text(actionLabel)}
             }else Text("Nur lokaler Empfang, keine Fernsteuerung, kein automatisches Speichern und kein Hochladen. Beim Verlassen endet die Verbindung.",style=MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+@Composable
+private fun TefScanResults(status:String,rows:List<TefScanReading>,limit:Int,expanded:Boolean,ready:Boolean,
+    onToggle:()->Unit,onMore:()->Unit,onTune:(Int)->Unit){
+    if(status.isBlank())return
+    Text(status,color=MaterialTheme.colorScheme.tertiary,fontWeight=FontWeight.Bold)
+    OutlinedButton(onClick=onToggle,modifier=Modifier.fillMaxWidth()){
+        Text((if(expanded)"▾ " else "▸ ")+"Scanergebnisse · ${rows.size} Messpunkte · ${rows.count{it.pi.isNotBlank()}} RDS")
+    }
+    if(expanded){
+        Text("Nur vom TEF gemeldete Frequenzen · stärkster gemessener Pegel. Ohne RDS kein bestätigter Sender.",style=MaterialTheme.typography.labelSmall)
+        if(rows.isEmpty())Text("Noch keine Messpunkte empfangen.",style=MaterialTheme.typography.bodySmall)
+        rows.take(limit).forEach{row->
+            OutlinedButton(enabled=ready&&TefRemoteCommand.supported(row.frequency),onClick={onTune(row.frequency)},modifier=Modifier.fillMaxWidth(),
+                colors=ButtonDefaults.outlinedButtonColors(disabledContentColor=MaterialTheme.colorScheme.onSurface)){
+                Column(Modifier.weight(1f)){
+                    Text(TefRemoteCommand.inputLabel(row.frequency)+" MHz · "+row.ps.ifBlank{"RDS-Name —"},fontWeight=FontWeight.Bold)
+                    Text("PI: "+row.pi.ifBlank{"—"}+" · "+(row.peakDbuv?.let{String.format(Locale.US,"%.1f dBµV",it)}?:"Pegel —"),style=MaterialTheme.typography.labelSmall)
+                }
+                if(ready)Text("▶")
+            }
+        }
+        if(rows.size>limit)TextButton(onClick=onMore,modifier=Modifier.fillMaxWidth()){Text("Weitere Messpunkte")}
     }
 }
