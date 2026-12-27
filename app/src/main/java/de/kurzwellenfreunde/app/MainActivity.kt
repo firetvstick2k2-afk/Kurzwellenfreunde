@@ -145,7 +145,7 @@ private fun KurzwellenfreundeTheme(content: @Composable () -> Unit) {
 
 private enum class AppTab(val label: String) {
     HOME("Start"), BAND_MONITOR("HF"), LIVE("LIVE"), SEARCH("Sender"),
-    LOGBOOK("Logbuch"), ANTENNA("Antenne"), TEF("TEF"), MORE("Mehr")
+    LOGBOOK("Logbuch"), ANTENNA("Antenne"), TEF("TEF6686"), MORE("Mehr")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

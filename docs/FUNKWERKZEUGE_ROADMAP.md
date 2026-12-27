@@ -60,3 +60,5 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 - [~] #116: automatische Protokollwahl für Megatron Mod16 und Stock DP-666, Firmware-Kennung aus 9100, App-Protokoll und StationList, höchstens ein sicherer Alternativversuch derselben ausdrücklich gewünschten Frequenz. Legacy-9030 nur mit frischem Frequenzdatagramm. CI und beide Gerätetests offen. [Details](UKW_DX_LOG.md).
 - [x] #116 grün; TEF Mini Megatron 2.00.15 mit automatischem App-Protokoll am Gerät bestätigt. DP-666 Stock zuhause testen.
 - [~] #117: Galaxy-OS-inspiriertes Radio-Cockpit, Autoverbindung, RT-Lauftext, PI/Pegel/Stereo, Map, Suchlauf/Scan und RDS-Reset, 10/50/100 kHz mit Punkteingabe, abschließender Logbuch-Button. CI/Hardwaretest offen.
+- [x] #117 CI und Cockpit-Darstellung am S22 bestätigt; weitere Scan-Gerätetests offen.
+- [~] #118 TEF6686-Bezeichnungen oben und in der Navigation; anschließend eigener Galaxy-OS-Steuerbereich für ATS Mini.

@@ -441,7 +441,7 @@ internal fun TefLiveCard(startAutomatically:Boolean=true,hero:Boolean=false,acti
                         Icon(Icons.Filled.SmartToy,contentDescription="Robo-Rocky",modifier=Modifier.size(24.dp),tint=MaterialTheme.colorScheme.tertiary)
                     }
                     Column(Modifier.weight(1f)){
-                        Text("TEF DX-Logger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                        Text("TEF6686 DX-Logger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                         Text("Robo-Rocky · UKW-DX",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
                     }
                     OutlinedButton(onClick={if(active)disconnect() else startAuto()},contentPadding=PaddingValues(horizontal=8.dp,vertical=6.dp)){
