@@ -14,6 +14,8 @@ class TefRemoteCommandTest {
         assertEquals("from=StationList;freq=95500000\u0000",TefRemoteCommand.payload(9540+10,TefRemoteProtocol.STATION_LIST))
         assertEquals("from=StationList;freq=95350000\u0000",TefRemoteCommand.payload(9540-5,TefRemoteProtocol.STATION_LIST))
         assertEquals("95,40",TefRemoteCommand.label(9540))
+        assertEquals("95.40",TefRemoteCommand.inputLabel(9540))
+        assertEquals("*T9541\u0000",TefRemoteCommand.payload(9540+1,TefRemoteProtocol.APP))
         assertEquals("*T10010\u0000",TefRemoteCommand.payload(10010,TefRemoteProtocol.APP))
         assertEquals("*T9540\u0000",TefRemoteCommand.payload(9540,TefRemoteProtocol.APP))
         assertNull(TefRemoteCommand.payload(10800,TefRemoteProtocol.APP))
@@ -60,6 +62,27 @@ class TefRemoteCommandTest {
         assertEquals(TefTuneDecision.STOP,decide(1500,99.9,1600))
         assertEquals(TefTuneDecision.STOP,decide(1500,100.0,8000))
         assertEquals(TefTuneDecision.WAIT,decide(1000,100.10,1600))
+    }
+    @Test fun appControlCommandsAndRealTelemetry(){
+        assertEquals("*<\u0000",TefControlAction.SEEK_DOWN.payload())
+        assertEquals("*>\u0000",TefControlAction.SEEK_UP.payload())
+        assertEquals("*S\u0000",TefControlAction.SCAN_START.payload())
+        assertEquals("*E\u0000",TefControlAction.SCAN_STOP.payload())
+        assertEquals("*R\u0000",TefControlAction.RDS_RESET.payload())
+        val old=TefTelemetry(95.4,"D399","MUENSTER",40.0,scanActive=false)
+        val new=old.copy(mhz=95.5)
+        fun check(action:TefControlAction,data:TefTelemetry?,received:Long?,now:Long)=
+            TefRemoteCommand.controlDecision(action,9540,1000,received,data,now)
+        assertEquals(TefControlDecision.CONFIRMED,check(TefControlAction.SEEK_UP,new,1200,1300))
+        assertEquals(TefControlDecision.WAIT,check(TefControlAction.SEEK_UP,new,1000,1300))
+        assertEquals(TefControlDecision.WAIT,check(TefControlAction.SEEK_UP,old,5900,6000))
+        assertEquals(TefControlDecision.UNCONFIRMED,check(TefControlAction.SEEK_UP,old,12900,13000))
+        assertEquals(TefControlDecision.CONFIRMED,check(TefControlAction.SCAN_START,old.copy(scanActive=true),1200,1300))
+        assertEquals(TefControlDecision.UNCONFIRMED,check(TefControlAction.SCAN_START,old,5900,6000))
+        assertEquals(TefControlDecision.CONFIRMED,check(TefControlAction.SCAN_STOP,old,1200,1300))
+        assertEquals(TefControlDecision.WAIT,check(TefControlAction.SCAN_STOP,old.copy(scanActive=null),1200,1300))
+        assertEquals(TefControlDecision.CONFIRMED,check(TefControlAction.RDS_RESET,old.copy(pi="",ps=""),1200,1300))
+        assertEquals(TefControlDecision.UNCONFIRMED,check(TefControlAction.RDS_RESET,old,5900,6000))
     }
     @Test fun confirmationNeedsMatchingFrequency(){
         assertTrue(TefRemoteCommand.matches(9540,95.4))

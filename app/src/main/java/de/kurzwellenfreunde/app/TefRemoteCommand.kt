@@ -9,6 +9,12 @@ internal enum class TefRemoteProtocol(val label:String){
     fun other()=if(this==APP)STATION_LIST else APP
 }
 internal enum class TefTuneDecision { WAIT, CONFIRMED, TRY_OTHER, STOP }
+internal enum class TefControlAction(val code:String,val label:String){
+    SEEK_DOWN("*<","Suchlauf abwärts"),SEEK_UP("*>","Suchlauf aufwärts"),
+    SCAN_START("*S","DX-Scan starten"),SCAN_STOP("*E","DX-Scan stoppen"),RDS_RESET("*R","RDS-Reset");
+    fun payload()=code+"\u0000"
+}
+internal enum class TefControlDecision { WAIT, CONFIRMED, UNCONFIRMED }
 
 /**
  * Both documented PE5PVB UDP 9031 manual FM tuning formats.
@@ -29,6 +35,23 @@ internal object TefRemoteCommand {
     }
     fun nearest(mhz:Double):Int=(mhz*100).roundToInt()
     fun label(frequency:Int):String=String.format(Locale.GERMANY,"%.2f",frequency/100.0)
+    fun inputLabel(frequency:Int):String=String.format(Locale.US,"%.2f",frequency/100.0)
+    fun controlDecision(action:TefControlAction,original:Int,sent:Long,received:Long?,data:TefTelemetry?,now:Long):TefControlDecision{
+        val fresh=received!=null&&received>sent&&now-received in 0L..6_000L&&data!=null
+        if(fresh){
+            val d=data!!
+            val confirmed=when(action){
+                TefControlAction.SEEK_DOWN,TefControlAction.SEEK_UP -> !matches(original,d.mhz)
+                TefControlAction.SCAN_START -> d.scanActive==true
+                TefControlAction.SCAN_STOP -> d.scanActive==false
+                // Fast RDS reacquisition can mask the reset. Never claim it without such a report.
+                TefControlAction.RDS_RESET -> matches(original,d.mhz)&&d.pi.isBlank()&&d.ps.isBlank()&&d.radioText.isBlank()
+            }
+            if(confirmed)return TefControlDecision.CONFIRMED
+        }
+        val timeout=if(action==TefControlAction.SEEK_UP||action==TefControlAction.SEEK_DOWN)12_000L else 5_000L
+        return if(now-sent>=timeout)TefControlDecision.UNCONFIRMED else TefControlDecision.WAIT
+    }
     // NUL terminator also accommodates older firmware's C-string receiver.
     fun payload(frequency:Int,protocol:TefRemoteProtocol):String?=frequency.takeIf{it in range}?.let{
         when(protocol){

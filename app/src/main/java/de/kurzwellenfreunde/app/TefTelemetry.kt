@@ -3,7 +3,11 @@ package de.kurzwellenfreunde.app
 import java.util.Locale
 import kotlin.math.round
 
-internal data class TefTelemetry(val mhz:Double,val pi:String,val ps:String,val dbuv:Double?,val firmwareVersion:String="")
+internal data class TefTelemetry(
+    val mhz:Double,val pi:String,val ps:String,val dbuv:Double?,val firmwareVersion:String="",
+    val radioText:String="",val stereo:Boolean?=null,val scanActive:Boolean?=null,val pty:Int?=null,
+    val tp:Boolean?=null,val ta:Boolean?=null
+)
 internal object TefTelemetryParser {
     // PE5PVB UDP broadcast protocol, port 9100, src/logbook.cpp (see UKW_DX_LOG.md).
     // Only the format is used; independent decoder. Never sends a command to the radio.
@@ -40,7 +44,16 @@ internal object TefTelemetryParser {
             }
         }else null
         val firmware=f[1].trim().takeIf{it.length<=40&&it.none{c->c.isISOControl()}}.orEmpty()
-        return TefTelemetry(mhz,pi,ps,level?.takeIf{it in -40.0..140.0}?.let{round(it*10)/10},firmware)
+        fun flag(value:String?)=when(value?.trim()?.lowercase(Locale.ROOT)){
+            "1","true"->true
+            "0","false"->false
+            else->null
+        }
+        // RT directly follows PS in the documented format, never invent a value.
+        val rt=f.getOrNull(base+11).orEmpty().filterNot{it.isISOControl()}.trim().take(256)
+        val pty=f.getOrNull(base+7)?.trim()?.toIntOrNull()?.takeIf{it in 0..31}
+        return TefTelemetry(mhz,pi,ps,level?.takeIf{it in -40.0..140.0}?.let{round(it*10)/10},firmware,
+            rt,flag(f.getOrNull(base+3)),flag(f.getOrNull(2)),pty,flag(f.getOrNull(base+5)),flag(f.getOrNull(base+4)))
     }
     // Local troubleshooting only: first ten fields of a recognized TEF header.
     // No RT/PS payloads, no storage or network transfer.

@@ -2,16 +2,11 @@ package de.kurzwellenfreunde.app
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +39,7 @@ internal fun TefDxScreen(qth:String,offlineMode:Boolean,onLog:(TefLogSelection)-
     var showImport by remember{mutableStateOf(false)}
     var showManual by remember{mutableStateOf(false)}
     var showOnlineMap by remember{mutableStateOf(false)}
+    var showCandidates by remember{mutableStateOf(false)}
     var limit by remember{mutableIntStateOf(15)}
     val own=remember(qth){
         if(prefs.getString("location_type","")=="gps")RadioLogDraft.pair(prefs.getString("location_latitude","").orEmpty(),prefs.getString("location_longitude","").orEmpty())?:QthMath.point(qth)
@@ -91,26 +87,18 @@ internal fun TefDxScreen(qth:String,offlineMode:Boolean,onLog:(TefLogSelection)-
     if(showManual)UkwManualStationDialog(live,onClose={showManual=false},onSave={showManual=false;merge(listOf(it))})
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)){
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.primaryContainer,RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){
-                Icon(Icons.Filled.SmartToy,contentDescription="Robo-Rocky",modifier=Modifier.size(34.dp),tint=MaterialTheme.colorScheme.tertiary)
-            }
-            Column(Modifier.weight(1f)){
-                Text("TEF DX-Logger",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-                Text("Robo-Rocky · UKW-DX",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
-            }
-        }
-        Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
-            Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                Text("QTH: "+qth.ifBlank{"Nicht eingestellt"},style=MaterialTheme.typography.titleMedium)
-                Text(utc.format(DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm"))+" UTC",
-                    color=MaterialTheme.colorScheme.tertiary)
-            }
-        }
-        TefLiveCard(hero=true,actionLabel="＋ Ins Logbuch übernehmen",onObservation={live=it},onUse={telemetry->
-            val chosen=selected?.takeIf{live?.mhz==telemetry.mhz&&live?.pi==telemetry.pi&&abs(it.frequencyKHz-telemetry.mhz*1000)<=10}
-            onLog(TefLogSelection(telemetry,chosen))
-        })
+        TefLiveCard(hero=true,actionLabel="＋ Ins Logbuch übernehmen",
+            heroInfo="QTH: "+qth.ifBlank{"Nicht eingestellt"}+" · "+utc.format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))+" UTC",
+            mapLabel=if(offlineMode)"Map offline" else "Map",
+            onMap={
+                if(!offlineMode&&(own!=null||candidateRows.isNotEmpty()))showOnlineMap=true
+                else showCandidates=true
+            },
+            heroExtras={
+                OutlinedButton(onClick={showCandidates=!showCandidates},modifier=Modifier.fillMaxWidth()){
+                    Text(if(showCandidates)"Senderkandidaten ausblenden" else "Senderkandidaten · ${candidateRows.size}")
+                }
+                if(showCandidates){
         Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
             Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Senderkandidaten",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
@@ -127,7 +115,6 @@ internal fun TefDxScreen(qth:String,offlineMode:Boolean,onLog:(TefLogSelection)-
                     selected?.let{s->
                         Text("Gewählt: ${s.station} · ${s.site}",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.tertiary)
                         Text("Ins Logbuch übernehmen übernimmt diesen Mast. Prüfe bitte den tatsächlichen Empfang.",style=MaterialTheme.typography.bodySmall)
-                        Button(enabled=live!=null,onClick={live?.let{telemetry->if(candidateRows.any{it.station==s})onLog(TefLogSelection(telemetry,s))}},modifier=Modifier.fillMaxWidth()){Text("＋ Gewählten Mast ins Logbuch")}
                         TextButton(onClick={selected=null}){Text("Mastauswahl aufheben")}
                     }
                     candidateRows.take(limit).forEach{c->
@@ -163,7 +150,12 @@ internal fun TefDxScreen(qth:String,offlineMode:Boolean,onLog:(TefLogSelection)-
                 if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
             }
         }
-        Text("Beim Verlassen des Reiters endet der Live-Empfang.",style=MaterialTheme.typography.bodySmall)
+                }
+            },
+            onObservation={live=it},onUse={telemetry->
+                val chosen=selected?.takeIf{live?.mhz==telemetry.mhz&&live?.pi==telemetry.pi&&abs(it.frequencyKHz-telemetry.mhz*1000)<=10}
+                onLog(TefLogSelection(telemetry,chosen))
+            })
     }
 }
 
