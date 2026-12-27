@@ -108,8 +108,10 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     private var verified=false
     private fun request(path:String,body:String?=null,sendCredentials:Boolean=false):GalaxyHttpResponse{
         // Only fixed documented endpoints, private IPv4 and directly connected LAN.
-        require(path in listOf("/rds.json","/radio/tune-status.json","/radio/tune","/radio/step","/radio/volume"))
-        require((body==null)==(path.endsWith(".json")))
+        val readOnly=setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json")
+        val writeOnly=setOf("/radio/tune","/radio/step","/radio/volume","/spectrum/start","/all-spectrum/start")
+        require(path in readOnly||path in writeOnly)
+        require((body==null)==(path in readOnly))
         val route=galaxyRoute(context,ip)?:throw GalaxyLocalError("Keine direkte WLAN-/Hotspot-Verbindung zum ATS Mini.")
         val socket=route.network?.socketFactory?.createSocket()?:Socket(Proxy.NO_PROXY)
         socket.use{sock->
@@ -119,7 +121,9 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             val form=body?.toByteArray(Charsets.US_ASCII)
             val headers=buildString{
                 append(if(form==null)"GET" else "POST")
-                append(" $path HTTP/1.0\r\nHost: $ip\r\nConnection: close\r\nAccept: application/json\r\nCache-Control: no-store\r\n")
+                append(" $path HTTP/1.0\r\nHost: $ip\r\nConnection: close\r\n")
+                append(if(path=="/")"Accept: text/html\r\n" else "Accept: application/json\r\n")
+                append("Cache-Control: no-store\r\n")
                 if(sendCredentials){
                     val token=Base64.encodeToString("$user:$password".toByteArray(Charsets.UTF_8),Base64.NO_WRAP)
                     append("Authorization: Basic $token\r\n")
@@ -128,7 +132,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 append("\r\n")
             }
             sock.getOutputStream().apply{write(headers.toByteArray(Charsets.US_ASCII));if(form!=null)write(form);flush()}
-            return GalaxyHttpWire.read(sock.getInputStream().buffered())
+            return GalaxyHttpWire.read(sock.getInputStream().buffered(),if(path=="/")160_000 else 16_384)
         }
     }
     private fun get(path:String):JSONObject{
@@ -198,4 +202,62 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             throw GalaxyLocalError("Keine Bestätigung vom ATS Mini. Nicht erneut gesendet.")
         }
     }
+    suspend fun memories():List<GalaxyMemory> = mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified)throw GalaxyLocalError("Galaxy OS nicht verbunden.")
+            val rows=get("/memories.json").getJSONArray("memories")
+            require(rows.length()<=99)
+            val result=mutableListOf<GalaxyMemory>()
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i)
+                val mode=runCatching{GalaxyMode.valueOf(row.getString("mode"))}.getOrNull()?:continue
+                val hz=row.getLong("freq");val slot=row.getInt("slot")
+                val name=row.getString("name").filterNot{it.isISOControl()}.trim().take(120)
+                if(slot in 0..98&&name.isNotBlank()&&GalaxyControlMath.valid(hz,mode))result+=GalaxyMemory(slot,name,hz,mode)
+            }
+            result.distinctBy{it.slot}
+        }
+    }
+    suspend fun deviceInfo():GalaxyDeviceInfo = mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified)throw GalaxyLocalError("Galaxy OS nicht verbunden.")
+            val response=request("/",sendCredentials=authenticated)
+            if(response.code!=200)throw GalaxyLocalError("Geräteinfos nicht verfügbar (HTTP ${response.code}).")
+            GalaxyDeviceInfoParser.parse(response.body)?:throw GalaxyLocalError("Geräteinfos nicht erkannt.")
+        }
+    }
+    suspend fun sweep(spec:GalaxySweepSpec,allowed:()->Boolean,onProgress:(Int)->Unit):Pair<GalaxySweepResult,GalaxyRadioState> = mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified||!allowed()||!isActive)throw GalaxyLocalError("Fernsteuerung nicht freigegeben.")
+            val response=request(spec.startPath,spec.form(),authenticated)
+            if(response.code!=202){
+                if(response.code==409)throw GalaxyLocalError("ATS Mini beschäftigt.")
+                if(response.code==422)throw GalaxyLocalError("Scanbereich für das Gerät ungültig.")
+                throw GalaxyLocalError("Scan nicht angenommen (HTTP ${response.code}).")
+            }
+            // Existing firmware restores the receiver after a finite scan; there is no remote cancel endpoint.
+            for(second in 1..210){
+                if(!isActive||!allowed())throw GalaxyLocalError("Scan-Anzeige beendet. Der ATS Mini kann den Bereich weiter messen.")
+                delay(1_000)
+                val data=get(spec.resultPath)
+                withContext(Dispatchers.Main){onProgress(second)}
+                if(!data.getBoolean("ready"))continue
+                require(data.getBoolean("fm")==spec.fm&&data.getString("mode")==spec.mode.name)
+                val rows=data.getJSONArray("samples")
+                require(rows.length()<=spec.count)
+                val samples=ArrayList<GalaxySpectrumPoint>(rows.length())
+                for(i in 0 until rows.length()){
+                    val row=rows.getJSONObject(i)
+                    val hz=row.getLong("f")*(if(spec.fm)10_000L else 1000L)
+                    val r=row.getInt("r");val snr=row.getInt("s")
+                    require(spec.accepts(hz)&&r in 0..254&&snr in 0..255)
+                    samples+=GalaxySpectrumPoint(hz,r,snr)
+                }
+                require(samples.map{it.hz}.distinct().size==samples.size)
+                return@withContext GalaxySweepResult(spec,samples.sortedBy{it.hz}) to state()
+            }
+            throw GalaxyLocalError("Keine Scan-Bestätigung. Gerät prüfen.")
+        }
+    }
+
 }

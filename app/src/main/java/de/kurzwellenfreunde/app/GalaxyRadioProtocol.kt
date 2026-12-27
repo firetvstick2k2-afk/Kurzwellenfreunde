@@ -61,8 +61,8 @@ internal object GalaxyHttpWire{
         }
         throw IllegalStateException("HTTP-Zeile zu lang")
     }
-    private fun exact(input:InputStream,out:ByteArrayOutputStream,count:Int){
-        require(count in 0..(MAX_BODY-out.size()))
+    private fun exact(input:InputStream,out:ByteArrayOutputStream,count:Int,limit:Int){
+        require(count in 0..(limit-out.size()))
         val buf=ByteArray(minOf(1024,count.coerceAtLeast(1)))
         var remaining=count
         while(remaining>0){
@@ -71,7 +71,8 @@ internal object GalaxyHttpWire{
             out.write(buf,0,n);remaining-=n
         }
     }
-    fun read(input:InputStream):GalaxyHttpResponse{
+    fun read(input:InputStream,limit:Int=MAX_BODY):GalaxyHttpResponse{
+        require(limit in 1..160_000)
         val first=line(input)
         val code=Regex("HTTP/1\\.[01] ([0-9]{3})(?: .*)?").matchEntire(first)?.groupValues?.get(1)?.toIntOrNull()
             ?:throw IllegalStateException("Keine HTTP-Antwort")
@@ -94,13 +95,13 @@ internal object GalaxyHttpWire{
             while(true){
                 val n=line(input).substringBefore(';').trim().toIntOrNull(16)?:error("Ungültiger HTTP-Chunk")
                 if(n==0){require(line(input).isEmpty());break}
-                exact(input,out,n);require(line(input).isEmpty())
+                exact(input,out,n,limit);require(line(input).isEmpty())
             }
         }else if(length!=null){
-            exact(input,out,length.toIntOrNull()?:error("Ungültige HTTP-Länge"))
+            exact(input,out,length.toIntOrNull()?:error("Ungültige HTTP-Länge"),limit)
         }else{
             val buf=ByteArray(1024)
-            while(true){val n=input.read(buf);if(n<0)break;if(n==0)continue;require(out.size()+n<=MAX_BODY);out.write(buf,0,n)}
+            while(true){val n=input.read(buf);if(n<0)break;if(n==0)continue;require(out.size()+n<=limit);out.write(buf,0,n)}
         }
         return GalaxyHttpResponse(code,headers,out.toString(Charsets.UTF_8.name()))
     }

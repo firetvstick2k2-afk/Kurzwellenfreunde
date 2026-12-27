@@ -1,6 +1,8 @@
 package de.kurzwellenfreunde.app
 
 import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -56,6 +58,12 @@ internal fun GalaxyOsScreen(onLog:(GalaxyRadioState)->Unit){
     var frequency by remember(client){mutableStateOf("")}
     var volume by remember(client){mutableFloatStateOf(0f)}
     var volumeEdited by remember(client){mutableStateOf(false)}
+    var savedMemories by remember(client){mutableStateOf<List<GalaxyMemory>?>(null)}
+    var deviceInfo by remember(client){mutableStateOf<GalaxyDeviceInfo?>(null)}
+    var fmSweep by remember(client){mutableStateOf<GalaxySweepResult?>(null)}
+    var hfSweep by remember(client){mutableStateOf<GalaxySweepResult?>(null)}
+    var scanning by remember(client){mutableStateOf<GalaxyMode?>(null)}
+    var scanProgress by remember(client){mutableIntStateOf(0)}
     fun disconnect(){
         armed.set(false);remote=false;operation?.cancel();discovery?.cancel()
         discovering=false;target=null;live=null;status=""
@@ -82,7 +90,7 @@ internal fun GalaxyOsScreen(onLog:(GalaxyRadioState)->Unit){
     val owner=remember(context){generateSequence(context){c->(c as? ContextWrapper)?.baseContext?.takeIf{it!==c}}.filterIsInstance<LifecycleOwner>().firstOrNull()}
     DisposableEffect(owner,client){
         val observer=LifecycleEventObserver{_,event->
-            if(event==Lifecycle.Event.ON_PAUSE){armed.set(false);remote=false;operation?.cancel();busy=false}
+            if(event==Lifecycle.Event.ON_PAUSE){armed.set(false);remote=false;operation?.cancel();busy=false;scanning=null}
             if(event==Lifecycle.Event.ON_STOP)disconnect()
         }
         owner?.lifecycle?.addObserver(observer)
@@ -122,6 +130,57 @@ internal fun GalaxyOsScreen(onLog:(GalaxyRadioState)->Unit){
             finally{busy=false}
         }
     }
+    fun loadMemories(){
+        val c=client?:return
+        if(busy||live==null||SystemClock.elapsedRealtime()-receivedAt !in 0L..6_000L)return
+        busy=true
+        operation=scope.launch{
+            try{savedMemories=c.memories();status="${savedMemories?.size?:0} benannte Speicher vom ATS Mini gelesen"}
+            catch(cancelled:CancellationException){throw cancelled}
+            catch(e:Exception){status=if(e is GalaxyLocalError)e.message.orEmpty() else "Speicher konnten nicht gelesen werden."}
+            finally{busy=false}
+        }
+    }
+    fun loadInfo(){
+        val c=client?:return
+        if(busy||live==null||SystemClock.elapsedRealtime()-receivedAt !in 0L..6_000L)return
+        busy=true
+        operation=scope.launch{
+            try{deviceInfo=c.deviceInfo();status="Geräteinfos gelesen"}
+            catch(cancelled:CancellationException){throw cancelled}
+            catch(e:Exception){status=if(e is GalaxyLocalError)e.message.orEmpty() else "Geräteinfos konnten nicht gelesen werden."}
+            finally{busy=false}
+        }
+    }
+    fun startSweep(spec:GalaxySweepSpec){
+        val c=client?:return
+        if(!remote||!armed.get()||busy||live==null||SystemClock.elapsedRealtime()-receivedAt !in 0L..6_000L)return
+        busy=true;scanning=spec.mode;scanProgress=0
+        if(spec.fm)fmSweep=null else hfSweep=null
+        status="Spektrumscan am ATS Mini angefordert …"
+        operation=scope.launch{
+            try{
+                val (result,actual)=c.sweep(spec,{armed.get()}){seconds->scanProgress=seconds}
+                if(armed.get()){
+                    if(spec.fm)fmSweep=result else hfSweep=result
+                    live=actual;receivedAt=SystemClock.elapsedRealtime()
+                    status="Scan abgeschlossen · ${result.samples.size} Messpunkte · ursprünglicher Empfang wieder angezeigt"
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(e:Exception){if(armed.get())status=if(e is GalaxyLocalError)e.message.orEmpty() else "Scan-Ergebnis nicht bestätigt."}
+            finally{busy=false;scanning=null}
+        }
+    }
+    fun stopViewing(){
+        // This only cancels observation. The 1.1 Web API has no remote cancel endpoint.
+        armed.set(false);remote=false;operation?.cancel();busy=false;scanning=null
+        status="Anzeige beendet. Falls der ATS Mini noch scannt, bitte direkt am Radio abbrechen."
+    }
+    fun openOriginal(){
+        val ip=target?.takeIf{TefTelemetryParser.localIp(it)==it}?:return
+        runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("http://$ip/")))}
+            .onFailure{status="Lokaler Webcontroller konnte nicht geöffnet werden."}
+    }
     val actual=live
     val fresh=actual!=null&&SystemClock.elapsedRealtime()-receivedAt in 0L..6_000L
     val ready=fresh&&remote&&!busy
@@ -160,8 +219,14 @@ internal fun GalaxyOsScreen(onLog:(GalaxyRadioState)->Unit){
                     HorizontalDivider()
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                         Text("Galaxy-OS-Fernsteuerung",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                        Switch(remote,onCheckedChange={enabled->remote=enabled;armed.set(enabled);if(!enabled){operation?.cancel();busy=false}})
+                        Switch(remote,onCheckedChange={enabled->
+                            remote=enabled;armed.set(enabled)
+                            if(!enabled){if(scanning!=null)stopViewing() else{operation?.cancel();busy=false}}
+                        })
                     }
+                    GalaxyMemoryPanel(savedMemories,fresh&&!busy,ready,onLoad={loadMemories()},onTune={hz,mode->doCommand(GalaxyCommand.Tune(hz,mode))})
+                    GalaxyGuidePanel(ready,onTune={hz,mode->doCommand(GalaxyCommand.Tune(hz,mode))})
+                    HorizontalDivider()
                     Text("Betriebsart",fontWeight=FontWeight.Bold)
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         GalaxyMode.entries.forEach{mode->
@@ -186,7 +251,12 @@ internal fun GalaxyOsScreen(onLog:(GalaxyRadioState)->Unit){
                     OutlinedButton(enabled=ready&&volumeEdited,onClick={doCommand(GalaxyCommand.Volume(volume.roundToInt()))},modifier=Modifier.fillMaxWidth()){
                         Text("Lautstärke übernehmen · ${volume.roundToInt()}")
                     }
-                    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(busy&&scanning==null)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    GalaxySweepPanel(true,ready,busy,scanning==GalaxyMode.FM,fmSweep,scanProgress,
+                        onStart={startSweep(it)},onTune={hz,mode->doCommand(GalaxyCommand.Tune(hz,mode))},onStopViewing={stopViewing()})
+                    GalaxySweepPanel(false,ready,busy,scanning!=null&&scanning!=GalaxyMode.FM,hfSweep,scanProgress,
+                        onStart={startSweep(it)},onTune={hz,mode->doCommand(GalaxyCommand.Tune(hz,mode))},onStopViewing={stopViewing()})
+                    GalaxyInfoPanel(deviceInfo,fresh&&!busy,onLoad={loadInfo()},onOriginal={openOriginal()})
                 }
                 Text("Nur lokale Verbindung. Keine Änderungen an Speicherkanälen, Firmware oder Systemkonfiguration. Radioantwort statt angenommener Werte.",style=MaterialTheme.typography.labelSmall)
                 Button(enabled=fresh,onClick={actual?.let{if(SystemClock.elapsedRealtime()-receivedAt<=6_000)onLog(it)}},modifier=Modifier.fillMaxWidth()){
@@ -221,7 +291,7 @@ private fun GalaxyRadioDisplay(state:GalaxyRadioState?,connected:Boolean){
                 modifier=Modifier.fillMaxWidth().basicMarquee(iterations=Int.MAX_VALUE))
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            listOf("RSSI" to (state?.rssi?.toString()?:"—"),"SNR" to (state?.snr?.let{"$it dB"}?:"—"),
+            listOf("RSSI" to (state?.rssi?.takeIf{it>=0}?.let{"$it dBµV"}?:"—"),"SNR" to (state?.snr?.let{"$it dB"}?:"—"),
                 "MODUS" to (state?.let{if(it.mode==GalaxyMode.FM)if(it.stereo)"STEREO" else "MONO" else it.mode.name}?:"—")).forEach{(label,value)->
                 Column(Modifier.weight(1f).background(panel).border(1.dp,line).padding(6.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
                     Text(label,color=muted,style=MaterialTheme.typography.labelSmall)
