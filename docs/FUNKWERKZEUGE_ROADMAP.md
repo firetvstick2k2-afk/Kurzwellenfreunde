@@ -68,3 +68,9 @@ DX-Radar erste Stufe: technische Details und Gerätetest in [DX_RADAR.md](DX_RAD
 - [~] #120 eigener Galaxy-OS-Reiter für ATS Mini 1.1, lokale Web-API, automatische mDNS-Erkennung und manuelle private IP, Live-Anzeige, Frequenz/Modulation/Schritt/Lautstärke, gemeinsames Logbuch. [Details](GALAXY_OS_CONTROL.md). CI und Hardwaretest offen.
 - [x] #120 CI grün und signierte APK, Galaxy-OS-Gerätetest offen.
 - [~] #121 Hauptseitenfunktionen: benannte Speicher, 40 Frequenzsammlung-Einträge, UKW/HF-Spektrumscanner mit Messpunkten/Peak-Auswahl sowie Geräteinfos; Originalcontroller-Link für andere Seiten. Keine Firmwareänderung. CI/Gerätetest offen.
+
+## 29.12.2026 – Öffentliche Projektübersicht
+- [x] README auf dem verifizierten Stand des Entwicklungsbranches (Build 121 und nachfolgende reine Dokumentationsänderungen) vollständig neu strukturiert: LIVE/Sendepläne/HF und VHF-DX, HFcast, Karten/Antenne/QTH, Logbuch/QSL/Wecker, TEF6686 und ATS-Mini-Controller, Datennutzung, Grenzen, Danksagungen und Preview-Download. Bereits umgesetzte, praktisch geprüfte und geplante Funktionen getrennt.
+- [x] Keine eigene Aktivierungsschlüsselpflicht im aktuellen Quellbaum; für diese App vorerst nicht einführen. Normale APK-Signatur und Paket-ID bleiben unverändert.
+- [ ] FMLIST: mögliche Datenintegration weiter klären. Keine Datenfreigabe, bereits integrierte FMLIST-Datenbank oder offizielle Partnerschaft behaupten. Erst nach bestätigten Nutzungsbedingungen und Schnittstelle implementieren.
+- [x] Ausschließlich Markdown auf development überarbeitet; Main, App-Quellcode/Signierung und Workflow unverändert. Kein neuer APK-Build für diese reine Dokumentationsänderung notwendig.
